@@ -47,6 +47,8 @@ Windows 产物写入 `dist/`：
 - `Inkstone-<version>-<arch>.exe`：便携版，无需安装。
 - `Inkstone-Setup-<version>-<arch>.exe`：NSIS 安装版。
 
+当前版本示例：`Inkstone-0.1.0-x64.exe` 与 `Inkstone-Setup-0.1.0-x64.exe`。
+
 ## 快捷键
 
 | 操作 | 快捷键 |
@@ -64,10 +66,11 @@ Windows 产物写入 `dist/`：
 | 源码模式 | `Ctrl+Shift+2` |
 | 分栏模式 | `Ctrl+Shift+3` |
 | 切换主题 | `Ctrl+Shift+T` |
+| 导出 HTML | `Ctrl+Shift+E` |
 | 专注模式 | `F11` |
 | 退出专注模式或关闭浮层 | `Escape` |
 
-打字机模式、导出 HTML 和文档导航可从“视图”“文件”菜单或命令面板调用。
+打字机模式和文档导航可从“视图”“文件”菜单或命令面板调用。
 
 ## 本地数据
 

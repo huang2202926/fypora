@@ -23,7 +23,7 @@ function installApplicationMenu() {
         { type: 'separator' },
         { label: '保存', accelerator: 'CommandOrControl+S', click: () => sendCommand('save-document') },
         { label: '另存为…', accelerator: 'CommandOrControl+Shift+S', click: () => sendCommand('save-as') },
-        { label: '导出 HTML…', click: () => sendCommand('export-html') },
+        { label: '导出 HTML…', accelerator: 'CommandOrControl+Shift+E', click: () => sendCommand('export-html') },
         { type: 'separator' },
         { label: '退出', role: 'quit' }
       ]
@@ -52,6 +52,8 @@ function installApplicationMenu() {
         { label: '专注模式', accelerator: 'F11', click: () => sendCommand('toggle-focus') },
         { label: '打字机模式', click: () => sendCommand('toggle-typewriter') },
         { label: '切换主题', accelerator: 'CommandOrControl+Shift+T', click: () => sendCommand('toggle-theme') },
+        { type: 'separator' },
+        { label: '命令面板', accelerator: 'CommandOrControl+Shift+P', click: () => sendCommand('open-palette') },
         { type: 'separator' },
         { label: '放大界面', role: 'zoomIn' },
         { label: '缩小界面', role: 'zoomOut' },

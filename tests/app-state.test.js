@@ -2,11 +2,15 @@ import { describe, expect, it } from 'vitest';
 import {
   addWarning,
   createInitialState,
-  getDocumentLabel,
   loadDocument,
   markDocumentSaved,
   updateContent
 } from '../src/renderer/state.js';
+import { attemptDocumentOpen } from '../src/renderer/document-open.js';
+import {
+  createPlainTextElement,
+  renderRecentList
+} from '../src/renderer/ui-render.js';
 
 describe('application state acceptance', () => {
   it('sets dirty when content differs and clears it when the saved text returns', () => {
@@ -22,24 +26,39 @@ describe('application state acceptance', () => {
     expect(updateContent(changed, '# 验收').dirty).toBe(false);
   });
 
-  it('leaves the existing document object unchanged when an open operation fails before load', () => {
+  it('preserves document and recovery state when the real open transaction fails', async () => {
     const current = loadDocument(createInitialState(), {
       path: 'C:\\notes\\keep.md',
       name: 'keep.md',
       content: '# 保留这篇',
       mtimeMs: 12
     });
-    let afterFailure = current;
+    const recoveryId = 'draft-keep';
+    let reportedError = null;
 
-    try {
-      throw new Error('磁盘文件无法读取');
-    } catch {
-      // The application updates state only after a successful native open result.
-    }
+    const result = await attemptDocumentOpen({
+      currentState: current,
+      recoveryId,
+      openDocument: async () => {
+        throw new Error('磁盘文件无法读取');
+      },
+      onLoaded: () => {
+        throw new Error('failed open must not load');
+      },
+      onError: (error) => {
+        reportedError = error;
+      }
+    });
 
-    expect(afterFailure).toBe(current);
-    expect(afterFailure.content).toBe('# 保留这篇');
-    expect(afterFailure.path).toBe('C:\\notes\\keep.md');
+    expect(result).toMatchObject({
+      opened: false,
+      cancelled: false,
+      state: current,
+      recoveryId
+    });
+    expect(result.state.content).toBe('# 保留这篇');
+    expect(result.state.path).toBe('C:\\notes\\keep.md');
+    expect(reportedError?.message).toBe('磁盘文件无法读取');
   });
 
   it('updates path and saved content only after a successful save result', () => {
@@ -62,21 +81,23 @@ describe('application state acceptance', () => {
     });
   });
 
-  it('treats recent-file names and recovery messages as plain text', () => {
+  it('renders hostile recent-file names and recovery messages through the real plain-text paths', () => {
     const hostile = '<img src=x onerror="alert(1)">.md';
-    const labelNode = document.createElement('span');
-    labelNode.textContent = getDocumentLabel(hostile, true);
+    const container = document.createElement('div');
+    renderRecentList(container, [{ name: hostile, path: `C:\\notes\\${hostile}` }]);
 
     const withWarning = addWarning(createInitialState(), {
       id: 'recovery',
       kind: 'recovery',
       message: hostile
     });
-    const warningNode = document.createElement('span');
-    warningNode.textContent = withWarning.warnings[0].message;
+    const warningNode = createPlainTextElement(
+      'span',
+      withWarning.warnings[0].message
+    );
 
-    expect(labelNode.textContent).toBe(`${hostile} •`);
-    expect(labelNode.querySelector('img')).toBeNull();
+    expect(container.textContent).toContain(hostile);
+    expect(container.querySelector('img')).toBeNull();
     expect(warningNode.textContent).toBe(hostile);
     expect(warningNode.querySelector('img')).toBeNull();
   });

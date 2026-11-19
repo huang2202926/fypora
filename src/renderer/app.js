@@ -5,6 +5,7 @@ import {
   toggleTaskAtCursor,
   wrapSelection
 } from './commands.js';
+import { attemptDocumentOpen } from './document-open.js';
 import { createEditor } from './editor.js';
 import { extractHeadings, resolveHeadingAtLine } from './outline.js';
 import { renderMarkdown } from './preview.js';
@@ -20,6 +21,10 @@ import {
   removeWarning,
   updateContent
 } from './state.js';
+import {
+  createPlainTextElement,
+  renderRecentList
+} from './ui-render.js';
 
 const root = document.querySelector('#app');
 
@@ -499,36 +504,9 @@ function schedulePreview() {
 }
 
 function renderRecentDocuments() {
-  elements.recent.replaceChildren();
-  if (!recentEntries.length) {
-    const empty = document.createElement('p');
-    empty.className = 'recent-empty';
-    empty.textContent = '暂无最近文档';
-    elements.recent.append(empty);
-    return;
-  }
-
-  recentEntries.forEach((entry, index) => {
-    const row = document.createElement('div');
-    row.className = 'recent-item';
-
-    const open = document.createElement('button');
-    open.type = 'button';
-    open.className = 'recent-open';
-    open.dataset.recentIndex = String(index);
-    open.title = entry.path;
-    open.innerHTML = `${icon('file')}<span>${escapeHtml(entry.name)}</span>`;
-
-    const remove = document.createElement('button');
-    remove.type = 'button';
-    remove.className = 'recent-remove icon-button';
-    remove.dataset.removeRecent = String(index);
-    remove.setAttribute('aria-label', `从最近文档移除 ${entry.name}`);
-    remove.setAttribute('title', '从最近文档移除');
-    remove.innerHTML = icon('close');
-
-    row.append(open, remove);
-    elements.recent.append(row);
+  renderRecentList(elements.recent, recentEntries, {
+    fileIconMarkup: icon('file'),
+    removeIconMarkup: icon('close')
   });
 }
 
@@ -569,9 +547,7 @@ function renderBanners() {
     banner.className = `banner banner-${warning.kind}`;
     banner.dataset.warningId = warning.id;
 
-    const message = document.createElement('span');
-    message.textContent = warning.message;
-    banner.append(message);
+    banner.append(createPlainTextElement('span', warning.message));
 
     const actions = document.createElement('div');
     actions.className = 'banner-actions';
@@ -717,31 +693,36 @@ async function loadDocumentIntoEditor(document) {
 async function openDocumentFromDialog() {
   const transition = await prepareDocumentTransition();
   if (!transition.allowed) return false;
-  try {
-    const document = await desktop.files.open();
-    if (!document) return false;
-    await loadDocumentIntoEditor(document);
-    await clearRecoveryById(transition.recoveryIdToClear, '旧文档恢复草稿清理失败');
-    return true;
-  } catch (error) {
-    reportError('打开文件失败，请确认文件为 UTF-8 编码', error);
-    return false;
-  }
+  const result = await attemptDocumentOpen({
+    currentState: state,
+    recoveryId: currentRecoveryId,
+    openDocument: () => desktop.files.open(),
+    onLoaded: loadDocumentIntoEditor,
+    onError: (error) => {
+      reportError('打开文件失败，请确认文件为 UTF-8 编码', error);
+    }
+  });
+  if (!result.opened) return false;
+  await clearRecoveryById(transition.recoveryIdToClear, '旧文档恢复草稿清理失败');
+  return true;
 }
 
 async function openDocumentAtPath(filePath) {
   if (!filePath) return false;
   const transition = await prepareDocumentTransition();
   if (!transition.allowed) return false;
-  try {
-    const document = await desktop.files.openPath(filePath);
-    await loadDocumentIntoEditor(document);
-    await clearRecoveryById(transition.recoveryIdToClear, '旧文档恢复草稿清理失败');
-    return true;
-  } catch (error) {
-    reportError('打开文件失败，请确认文件存在且为 UTF-8 编码', error);
-    return false;
-  }
+  const result = await attemptDocumentOpen({
+    currentState: state,
+    recoveryId: currentRecoveryId,
+    openDocument: () => desktop.files.openPath(filePath),
+    onLoaded: loadDocumentIntoEditor,
+    onError: (error) => {
+      reportError('打开文件失败，请确认文件存在且为 UTF-8 编码', error);
+    }
+  });
+  if (!result.opened) return false;
+  await clearRecoveryById(transition.recoveryIdToClear, '旧文档恢复草稿清理失败');
+  return true;
 }
 
 async function saveDocument(saveAs = false) {
