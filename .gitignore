@@ -3,6 +3,7 @@ out/
 dist/
 coverage/
 .superpowers/
+.vite/
 *.log
 *.tmp
 .DS_Store
