@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: file:; font-src 'self' data:; connect-src 'self' ws://localhost:* ws://127.0.0.1:*;"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Inkstone</title>
+    <style>
+      :root {
+        color-scheme: light;
+        font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif;
+        color: #3d3934;
+        background: #f7f2e8;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body,
+      #app {
+        width: 100%;
+        min-height: 100%;
+        margin: 0;
+      }
+
+      body {
+        background: #f7f2e8;
+      }
+
+      .foundation-shell {
+        display: grid;
+        min-height: 100vh;
+        place-items: center;
+        padding: 48px;
+      }
+
+      .foundation-card {
+        max-width: 520px;
+      }
+
+      .foundation-mark {
+        display: grid;
+        width: 48px;
+        height: 48px;
+        margin-bottom: 24px;
+        border: 1px solid #b8aa94;
+        border-radius: 14px;
+        color: #8b5e1f;
+        font-family: Georgia, serif;
+        font-size: 26px;
+        place-items: center;
+      }
+
+      .foundation-card h1 {
+        margin: 0 0 10px;
+        font-size: 34px;
+        font-weight: 600;
+        letter-spacing: -0.03em;
+      }
+
+      .foundation-card p {
+        margin: 0;
+        color: #665f56;
+        line-height: 1.8;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
