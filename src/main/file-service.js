@@ -18,6 +18,16 @@ import { pathToFileURL } from 'node:url';
 
 export const RECENT_FILE_LIMIT = 12;
 export const MARKDOWN_EXTENSIONS = ['.md', '.markdown', '.txt'];
+export const IMAGE_EXTENSIONS = [
+  '.avif',
+  '.bmp',
+  '.gif',
+  '.jpeg',
+  '.jpg',
+  '.png',
+  '.svg',
+  '.webp'
+];
 export const MARKDOWN_FILTERS = [
   { name: 'Markdown', extensions: ['md', 'markdown'] },
   { name: 'Text', extensions: ['txt'] }
@@ -28,6 +38,40 @@ const UTF8_BOM = Buffer.from([0xef, 0xbb, 0xbf]);
 function assertAbsolutePath(filePath) {
   if (typeof filePath !== 'string' || !isAbsolute(filePath)) {
     throw new TypeError('A valid absolute file path is required.');
+  }
+}
+
+function hasAllowedExtension(filePath, extensions) {
+  return extensions.includes(extname(filePath).toLowerCase());
+}
+
+export function isDocumentPath(filePath) {
+  return (
+    typeof filePath === 'string' &&
+    isAbsolute(filePath) &&
+    hasAllowedExtension(filePath, MARKDOWN_EXTENSIONS)
+  );
+}
+
+export function isImagePath(filePath) {
+  return (
+    typeof filePath === 'string' &&
+    isAbsolute(filePath) &&
+    hasAllowedExtension(filePath, IMAGE_EXTENSIONS)
+  );
+}
+
+function assertDocumentPath(filePath) {
+  assertAbsolutePath(filePath);
+  if (!hasAllowedExtension(filePath, MARKDOWN_EXTENSIONS)) {
+    throw new Error('Only Markdown and plain-text documents can be accessed.');
+  }
+}
+
+function assertImagePath(filePath) {
+  assertAbsolutePath(filePath);
+  if (!hasAllowedExtension(filePath, IMAGE_EXTENSIONS)) {
+    throw new Error('Only supported local image files can be resolved.');
   }
 }
 
@@ -73,7 +117,7 @@ export function normalizeRecentFiles(entries, limit = RECENT_FILE_LIMIT) {
         entry &&
         typeof entry.path === 'string' &&
         entry.path.trim() &&
-        isAbsolute(entry.path) &&
+        isDocumentPath(entry.path) &&
         Number.isFinite(Number(entry.openedAt))
     )
     .map((entry) => ({
@@ -140,7 +184,7 @@ export class FileService {
   }
 
   async openPath(filePath) {
-    assertAbsolutePath(filePath);
+    assertDocumentPath(filePath);
     const buffer = await readFile(filePath);
     const decoded = decodeMarkdown(buffer);
     const info = await stat(filePath);
@@ -158,7 +202,7 @@ export class FileService {
   }
 
   async save({ path: filePath, content, bom = false } = {}) {
-    assertAbsolutePath(filePath);
+    assertDocumentPath(filePath);
     await writeFile(filePath, encodeMarkdown(content, { bom }));
     const info = await stat(filePath);
     await this.touchRecent(filePath);
@@ -219,7 +263,7 @@ export class FileService {
   }
 
   async touchRecent(filePath) {
-    assertAbsolutePath(filePath);
+    assertDocumentPath(filePath);
     const existing = await this.readRawRecent();
     return this.writeRecent([
       {
@@ -248,7 +292,7 @@ export class FileService {
   }
 
   async removeRecent(filePath) {
-    assertAbsolutePath(filePath);
+    assertDocumentPath(filePath);
     const key = recentKey(filePath);
     const entries = (await this.readRawRecent()).filter(
       (entry) => recentKey(entry.path) !== key
@@ -257,7 +301,7 @@ export class FileService {
   }
 
   async getInfo(filePath) {
-    assertAbsolutePath(filePath);
+    assertDocumentPath(filePath);
     try {
       const info = await stat(filePath);
       return {
@@ -275,7 +319,7 @@ export class FileService {
   }
 
   toFileUrl(filePath) {
-    assertAbsolutePath(filePath);
+    assertImagePath(filePath);
     return pathToFileURL(filePath).href;
   }
 }

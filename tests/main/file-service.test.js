@@ -77,6 +77,75 @@ describe('normalizeRecentFiles', () => {
 });
 
 describe('FileService', () => {
+  it('rejects unsupported open paths before reading them', async () => {
+    const directory = await createTemporaryDirectory();
+    const filePath = join(directory, 'payload.exe');
+    await writeFile(filePath, 'not a document', 'utf8');
+    const service = new FileService({
+      userDataPath: join(directory, 'user-data'),
+      dialog: {
+        showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
+        showSaveDialog: async () => ({ canceled: true, filePath: undefined })
+      }
+    });
+
+    await expect(service.openPath(filePath)).rejects.toThrow(
+      /Markdown and plain-text/i
+    );
+  });
+
+  it('rejects unsupported save paths without creating a file', async () => {
+    const directory = await createTemporaryDirectory();
+    const filePath = join(directory, 'payload.bat');
+    const service = new FileService({
+      userDataPath: join(directory, 'user-data'),
+      dialog: {
+        showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
+        showSaveDialog: async () => ({ canceled: true, filePath: undefined })
+      }
+    });
+
+    await expect(
+      service.save({ path: filePath, content: 'echo unsafe' })
+    ).rejects.toThrow(/Markdown and plain-text/i);
+    await expect(readFile(filePath, 'utf8')).rejects.toMatchObject({
+      code: 'ENOENT'
+    });
+  });
+
+  it('rejects document metadata and URLs outside the document allow-list', async () => {
+    const directory = await createTemporaryDirectory();
+    const service = new FileService({
+      userDataPath: join(directory, 'user-data'),
+      dialog: {
+        showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
+        showSaveDialog: async () => ({ canceled: true, filePath: undefined })
+      }
+    });
+
+    await expect(service.getInfo(join(directory, 'secrets.json'))).rejects.toThrow(
+      /Markdown and plain-text/i
+    );
+    expect(() => service.toFileUrl(join(directory, 'payload.exe'))).toThrow(
+      /local image/i
+    );
+  });
+
+  it('resolves only supported local images to file URLs', async () => {
+    const directory = await createTemporaryDirectory();
+    const service = new FileService({
+      userDataPath: join(directory, 'user-data'),
+      dialog: {
+        showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
+        showSaveDialog: async () => ({ canceled: true, filePath: undefined })
+      }
+    });
+
+    expect(service.toFileUrl(join(directory, 'cover.PNG'))).toMatch(
+      /^file:\/\/\/.*cover\.PNG$/
+    );
+  });
+
   it('saves, reopens and remembers a Markdown file', async () => {
     const directory = await createTemporaryDirectory();
     const filePath = join(directory, 'note.md');
