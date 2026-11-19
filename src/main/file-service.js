@@ -5,6 +5,7 @@ import {
   readFile,
   rename,
   stat,
+  unlink,
   writeFile
 } from 'node:fs/promises';
 import {
@@ -99,9 +100,65 @@ export function decodeMarkdown(input) {
   }
 }
 
+const FALLBACK_ENCODINGS = ['gb18030', 'big5', 'windows-1252'];
+
+export function decodeMarkdownForConversion(input) {
+  const buffer = Buffer.isBuffer(input) ? input : Buffer.from(input);
+
+  try {
+    return {
+      ...decodeMarkdown(buffer),
+      needsEncodingConversion: false
+    };
+  } catch (utf8Error) {
+    if (/NUL|binary/iu.test(String(utf8Error?.message))) {
+      throw utf8Error;
+    }
+
+    for (const encoding of FALLBACK_ENCODINGS) {
+      try {
+        const text = new TextDecoder(encoding, { fatal: true }).decode(buffer);
+        return {
+          text,
+          encoding,
+          bom: false,
+          needsEncodingConversion: true
+        };
+      } catch {
+        // Try the next conservative text encoding.
+      }
+    }
+    throw utf8Error;
+  }
+}
+
 export function encodeMarkdown(text, { bom = false } = {}) {
   const body = Buffer.from(String(text ?? ''), 'utf8');
   return bom ? Buffer.concat([UTF8_BOM, body]) : body;
+}
+
+export async function atomicWriteFile(
+  filePath,
+  data,
+  {
+    write = writeFile,
+    replace = rename,
+    remove = unlink,
+    nonce = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`
+  } = {}
+) {
+  const temporaryPath = join(
+    dirname(filePath),
+    `.${basename(filePath)}.${nonce}.tmp`
+  );
+
+  try {
+    await write(temporaryPath, data, { flag: 'wx' });
+    await replace(temporaryPath, filePath);
+  } catch (error) {
+    await remove(temporaryPath).catch(() => {});
+    throw error;
+  }
 }
 
 export function normalizeRecentFiles(entries, limit = RECENT_FILE_LIMIT) {
@@ -188,7 +245,7 @@ export class FileService {
   async readDocument(filePath) {
     assertDocumentPath(filePath);
     const buffer = await readFile(filePath);
-    const decoded = decodeMarkdown(buffer);
+    const decoded = decodeMarkdownForConversion(buffer);
     const info = await stat(filePath);
 
     return {
@@ -197,6 +254,7 @@ export class FileService {
       content: decoded.text,
       encoding: decoded.encoding,
       bom: decoded.bom,
+      needsEncodingConversion: decoded.needsEncodingConversion,
       size: info.size,
       mtimeMs: info.mtimeMs
     };
@@ -204,7 +262,7 @@ export class FileService {
 
   async openPath(filePath) {
     const document = await this.readDocument(filePath);
-    await this.touchRecent(filePath);
+    await this.touchRecent(filePath).catch(() => {});
     return document;
   }
 
@@ -214,9 +272,9 @@ export class FileService {
 
   async save({ path: filePath, content, bom = false } = {}) {
     assertDocumentPath(filePath);
-    await writeFile(filePath, encodeMarkdown(content, { bom }));
+    await atomicWriteFile(filePath, encodeMarkdown(content, { bom }));
     const info = await stat(filePath);
-    await this.touchRecent(filePath);
+    await this.touchRecent(filePath).catch(() => {});
 
     return {
       path: filePath,
@@ -224,6 +282,28 @@ export class FileService {
       content: String(content ?? ''),
       encoding: 'utf8',
       bom: Boolean(bom),
+      needsEncodingConversion: false,
+      size: info.size,
+      mtimeMs: info.mtimeMs
+    };
+  }
+
+  async convertToUtf8(filePath) {
+    assertDocumentPath(filePath);
+    const buffer = await readFile(filePath);
+    const decoded = decodeMarkdownForConversion(buffer);
+    await atomicWriteFile(filePath, encodeMarkdown(decoded.text));
+    const info = await stat(filePath);
+    await this.touchRecent(filePath).catch(() => {});
+
+    return {
+      path: filePath,
+      name: basename(filePath),
+      content: decoded.text,
+      text: decoded.text,
+      encoding: 'utf8',
+      bom: false,
+      needsEncodingConversion: false,
       size: info.size,
       mtimeMs: info.mtimeMs
     };

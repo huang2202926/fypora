@@ -83,6 +83,14 @@ export function markDocumentSaved(state, document, latestContent = state.content
   });
 }
 
+export function shouldPromptExternalOverwrite(state, saveAs = false) {
+  return Boolean(
+    !saveAs &&
+      state?.path &&
+      (state.externalConflict || state.externalAcknowledged)
+  );
+}
+
 export function addWarning(state, warning) {
   const id = warning.id || warning.kind || `warning-${Date.now()}`;
   return patchState(state, {

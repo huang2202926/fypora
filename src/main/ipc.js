@@ -56,6 +56,7 @@ export function registerIpcHandlers({
 
   handle('file:open', () => fileService.openDialog());
   handle('file:open-path', (filePath) => fileService.openPath(filePath));
+  handle('file:convert-utf8', (filePath) => fileService.convertToUtf8(filePath));
   handle('file:peek', (filePath) => fileService.peekPath(filePath));
   handle('file:save', (payload) => fileService.save(payload));
   handle('file:save-as', (payload) => fileService.saveAs(payload));

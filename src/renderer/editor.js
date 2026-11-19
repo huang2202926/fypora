@@ -141,10 +141,9 @@ export function createEditor({
     }
   });
 
-  const view = new EditorView({
-    parent: mount,
-    state: EditorState.create({
-      doc: initialValue,
+  const createEditorState = (value) =>
+    EditorState.create({
+      doc: String(value ?? ''),
       extensions: [
         history(),
         drawSelection(),
@@ -163,7 +162,11 @@ export function createEditor({
         instantCompartment.of(createInstantPreview({ getMode: () => mode })),
         modeCompartment.of(modeExtensions(mode))
       ]
-    })
+    });
+
+  const view = new EditorView({
+    parent: mount,
+    state: createEditorState(initialValue)
   });
 
   return {
@@ -171,8 +174,9 @@ export function createEditor({
     getValue: () => view.state.doc.toString(),
     setValue: (value) => {
       const nextValue = String(value ?? '');
+      // A new document must never share undo history with the previous file.
+      view.setState(createEditorState(nextValue));
       view.dispatch({
-        changes: { from: 0, to: view.state.doc.length, insert: nextValue },
         selection: { anchor: 0 },
         scrollIntoView: true
       });

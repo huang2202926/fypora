@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('inkstone', {
   files: {
     open: () => ipcRenderer.invoke('file:open'),
     openPath: (path) => ipcRenderer.invoke('file:open-path', path),
+    convertToUtf8: (path) => ipcRenderer.invoke('file:convert-utf8', path),
     save: (payload) => ipcRenderer.invoke('file:save', payload),
     saveAs: (payload) => ipcRenderer.invoke('file:save-as', payload),
     recent: () => ipcRenderer.invoke('file:recent'),

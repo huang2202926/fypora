@@ -16,7 +16,15 @@ export async function attemptDocumentOpen({
       };
     }
 
-    await onLoaded(loadedDocument);
+    const loaded = await onLoaded(loadedDocument);
+    if (loaded === false) {
+      return {
+        opened: false,
+        cancelled: true,
+        state: currentState,
+        recoveryId
+      };
+    }
     return {
       opened: true,
       cancelled: false,

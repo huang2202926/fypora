@@ -9,6 +9,7 @@ import { attemptDocumentOpen } from './document-open.js';
 import { createEditor } from './editor.js';
 import { extractHeadings, resolveHeadingAtLine } from './outline.js';
 import { renderMarkdown } from './preview.js';
+import { createRecoveryCoordinator } from './recovery-coordinator.js';
 import {
   addWarning,
   countCharacters,
@@ -19,6 +20,7 @@ import {
   markDocumentSaved,
   patchState,
   removeWarning,
+  shouldPromptExternalOverwrite,
   updateContent
 } from './state.js';
 import {
@@ -105,6 +107,18 @@ root.innerHTML = `
         <section class="editor-pane" id="editor-pane" aria-label="Markdown 编辑区">
           <div class="editor-host" id="editor-host"></div>
         </section>
+        <div
+          class="split-divider"
+          id="split-divider"
+          role="separator"
+          aria-label="调整编辑区与预览区宽度"
+          aria-orientation="vertical"
+          aria-valuemin="30"
+          aria-valuemax="70"
+          aria-valuenow="52"
+          tabindex="0"
+          hidden
+        ></div>
         <section class="preview-pane" id="preview-pane" aria-label="Markdown 预览" hidden>
           <article class="preview-content" id="preview-content"></article>
         </section>
@@ -112,12 +126,12 @@ root.innerHTML = `
     </main>
 
     <footer class="status-bar" id="status-bar">
-      <span id="status-message">准备写作</span>
+      <span id="status-message" role="status" aria-live="polite">准备写作</span>
       <div class="status-metrics">
         <span id="cursor-position">第 1 行，第 1 列</span>
         <span id="character-count">0 字符</span>
         <span id="word-count">0 字词</span>
-        <span id="save-state">已保存</span>
+        <span id="save-state" role="status" aria-live="polite">已保存</span>
       </div>
     </footer>
 
@@ -167,6 +181,8 @@ const elements = {
   bannerStack: document.querySelector('#banner-stack'),
   editorHost: document.querySelector('#editor-host'),
   editorPane: document.querySelector('#editor-pane'),
+  workspaceGrid: document.querySelector('#workspace-grid'),
+  splitDivider: document.querySelector('#split-divider'),
   previewPane: document.querySelector('#preview-pane'),
   preview: document.querySelector('#preview-content'),
   statusMessage: document.querySelector('#status-message'),
@@ -204,7 +220,9 @@ let decisionResolver = null;
 let decisionInvoker = null;
 let responsiveSidebarAutoCollapsed = false;
 let focusSidebarSnapshot = null;
+let splitRatio = 52;
 const narrowLayoutQuery = window.matchMedia('(max-width: 980px)');
+const recoveryCoordinator = createRecoveryCoordinator();
 
 function createRecoveryId() {
   if (globalThis.crypto?.randomUUID) {
@@ -297,6 +315,9 @@ function refreshModeChrome() {
 
   elements.previewPane.hidden = state.viewMode !== 'split';
   elements.editorPane.hidden = false;
+  elements.splitDivider.hidden =
+    state.viewMode !== 'split' || narrowLayoutQuery.matches;
+  applySplitRatio(splitRatio);
 }
 
 function syncResponsiveSidebar() {
@@ -409,6 +430,60 @@ function toggleSidebar() {
   state = patchState(state, { sidebarOpen: !state.sidebarOpen });
   refreshModeChrome();
   return true;
+}
+
+function applySplitRatio(value) {
+  splitRatio = Math.min(70, Math.max(30, Number(value) || 52));
+  elements.workspaceGrid.style.setProperty('--split-ratio', `${splitRatio}%`);
+  elements.splitDivider.setAttribute('aria-valuenow', String(Math.round(splitRatio)));
+}
+
+function setSplitRatio(value, persist = true) {
+  applySplitRatio(value);
+  if (persist) {
+    try {
+      localStorage.setItem('inkstone-split-ratio', String(splitRatio));
+    } catch {
+      // Window layout persistence is optional.
+    }
+  }
+}
+
+function bindSplitDivider() {
+  let dragging = false;
+
+  const updateFromPointer = (event) => {
+    const bounds = elements.workspaceGrid.getBoundingClientRect();
+    if (!bounds.width) return;
+    setSplitRatio(((event.clientX - bounds.left) / bounds.width) * 100, false);
+  };
+
+  elements.splitDivider.addEventListener('pointerdown', (event) => {
+    if (elements.splitDivider.hidden) return;
+    dragging = true;
+    elements.splitDivider.setPointerCapture?.(event.pointerId);
+    updateFromPointer(event);
+  });
+  elements.splitDivider.addEventListener('pointermove', (event) => {
+    if (dragging) updateFromPointer(event);
+  });
+  elements.splitDivider.addEventListener('pointerup', (event) => {
+    if (!dragging) return;
+    dragging = false;
+    elements.splitDivider.releasePointerCapture?.(event.pointerId);
+    setSplitRatio(splitRatio);
+  });
+  elements.splitDivider.addEventListener('keydown', (event) => {
+    const changes = {
+      ArrowLeft: splitRatio - 2,
+      ArrowRight: splitRatio + 2,
+      Home: 30,
+      End: 70
+    };
+    if (!(event.key in changes)) return;
+    event.preventDefault();
+    setSplitRatio(changes[event.key]);
+  });
 }
 
 function renderOutline() {
@@ -640,7 +715,9 @@ function finishDecision(decision) {
 async function clearRecoveryById(recoveryId, failureMessage) {
   if (!recoveryId) return true;
   try {
-    await desktop.recovery.clear(recoveryId);
+    await recoveryCoordinator.clear(recoveryId, (id) =>
+      desktop.recovery.clear(id)
+    );
     return true;
   } catch (error) {
     if (failureMessage) reportError(failureMessage, error);
@@ -690,6 +767,24 @@ async function loadDocumentIntoEditor(document) {
   editor?.focus();
 }
 
+async function loadOpenedDocument(document) {
+  let resolvedDocument = document;
+  if (document?.needsEncodingConversion) {
+    const decision = await askDecision({
+      title: '需要转换文件编码',
+      message: `${document.name || '该文件'}不是 UTF-8 文本。可以转换为 UTF-8 后打开；确认前不会修改原文件。`,
+      saveLabel: '转换并打开',
+      cancelLabel: '取消',
+      showDiscard: false
+    });
+    if (decision !== 'save') return false;
+    resolvedDocument = await desktop.files.convertToUtf8(document.path);
+  }
+
+  await loadDocumentIntoEditor(resolvedDocument);
+  return true;
+}
+
 async function openDocumentFromDialog() {
   const transition = await prepareDocumentTransition();
   if (!transition.allowed) return false;
@@ -697,7 +792,7 @@ async function openDocumentFromDialog() {
     currentState: state,
     recoveryId: currentRecoveryId,
     openDocument: () => desktop.files.open(),
-    onLoaded: loadDocumentIntoEditor,
+    onLoaded: loadOpenedDocument,
     onError: (error) => {
       reportError('打开文件失败，请确认文件为 UTF-8 编码', error);
     }
@@ -715,7 +810,7 @@ async function openDocumentAtPath(filePath) {
     currentState: state,
     recoveryId: currentRecoveryId,
     openDocument: () => desktop.files.openPath(filePath),
-    onLoaded: loadDocumentIntoEditor,
+    onLoaded: loadOpenedDocument,
     onError: (error) => {
       reportError('打开文件失败，请确认文件存在且为 UTF-8 编码', error);
     }
@@ -730,7 +825,7 @@ async function saveDocument(saveAs = false) {
   state = updateContent(state, currentContent);
   refreshDocumentChrome();
 
-  if (!saveAs && state.path && state.externalAcknowledged) {
+  if (shouldPromptExternalOverwrite(state, saveAs)) {
     const decision = await askDecision({
       title: '文件已被外部修改',
       message: '保存会覆盖磁盘上的新版本。是否继续覆盖？',
@@ -767,7 +862,7 @@ async function saveDocument(saveAs = false) {
     } else {
       setStatus(`已保存 ${new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}`);
     }
-    return true;
+    return !state.dirty;
   } catch (error) {
     reportError('保存失败，请检查文件权限', error);
     return false;
@@ -838,14 +933,17 @@ function scheduleRecovery() {
 
   recoveryTimer = window.setTimeout(async () => {
     if (!state.dirty) return;
+    const recoveryId = currentRecoveryId;
     try {
-      await desktop.recovery.write({
-        id: currentRecoveryId,
+      const write = desktop.recovery.write({
+        id: recoveryId,
         title: state.title,
         path: state.path,
         content: state.content,
         updatedAt: Date.now()
       });
+      recoveryCoordinator.track(recoveryId, write);
+      await write;
     } catch (error) {
       reportError('自动恢复草稿写入失败', error);
     }
@@ -1097,6 +1195,8 @@ function handleKeyboard(event) {
 }
 
 function bindEvents() {
+  bindSplitDivider();
+
   root.addEventListener('click', async (event) => {
     const decision = event.target.closest('[data-decision]');
     if (decision) {
@@ -1289,6 +1389,12 @@ async function initialize() {
     savedTheme = 'light';
   }
   state = patchState(state, { theme: savedTheme });
+  try {
+    splitRatio = Number(localStorage.getItem('inkstone-split-ratio')) || 52;
+  } catch {
+    splitRatio = 52;
+  }
+  applySplitRatio(splitRatio);
 
   syncResponsiveSidebar();
   narrowLayoutQuery.addEventListener('change', syncResponsiveSidebar);

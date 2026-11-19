@@ -1,5 +1,20 @@
 import { Decoration, EditorView, ViewPlugin } from '@codemirror/view';
 
+export const INSTANT_PREVIEW_MAX_LINES = 5000;
+export const INSTANT_PREVIEW_MAX_CHARS = 250_000;
+
+export function shouldEnableInstantPreview({
+  lineCount = 0,
+  length = 0,
+  mode = 'instant'
+} = {}) {
+  return (
+    mode !== 'source' &&
+    lineCount <= INSTANT_PREVIEW_MAX_LINES &&
+    length <= INSTANT_PREVIEW_MAX_CHARS
+  );
+}
+
 const headingDecoration = Array.from({ length: 6 }, (_, index) =>
   Decoration.line({ class: `cm-md-heading-${index + 1}` })
 );
@@ -93,7 +108,15 @@ function fencedCodeLineSet(state, visibleFromLine, visibleToLine) {
 }
 
 function buildDecorations(view, mode) {
-  if (mode === 'source') return Decoration.none;
+  if (
+    !shouldEnableInstantPreview({
+      lineCount: view.state.doc.lines,
+      length: view.state.doc.length,
+      mode
+    })
+  ) {
+    return Decoration.none;
+  }
 
   const decorations = [];
   const state = view.state;
