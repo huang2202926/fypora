@@ -198,6 +198,7 @@ let externalDiskDocument = null;
 let decisionResolver = null;
 let decisionInvoker = null;
 let responsiveSidebarAutoCollapsed = false;
+let focusSidebarSnapshot = null;
 const narrowLayoutQuery = window.matchMedia('(max-width: 980px)');
 
 function createRecoveryId() {
@@ -376,7 +377,17 @@ function toggleTheme() {
 }
 
 function toggleFocus() {
-  state = patchState(state, { focused: !state.focused });
+  if (!state.focused) {
+    focusSidebarSnapshot = state.sidebarOpen;
+    state = patchState(state, { focused: true, sidebarOpen: false });
+  } else {
+    const restoreSidebar = focusSidebarSnapshot ?? state.sidebarOpen;
+    focusSidebarSnapshot = null;
+    state = patchState(state, {
+      focused: false,
+      sidebarOpen: !narrowLayoutQuery.matches && restoreSidebar
+    });
+  }
   refreshModeChrome();
   editor?.focus();
   return true;

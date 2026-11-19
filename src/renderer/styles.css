@@ -1283,9 +1283,21 @@ input:focus-visible,
 .app-frame[data-focused="true"] .document-heading,
 .app-frame[data-focused="true"] .brand-mark,
 .app-frame[data-focused="true"] .mode-switcher,
+.app-frame[data-focused="true"] [data-action="toggle-sidebar"],
 .app-frame[data-focused="true"] [data-action="toggle-typewriter"],
 .app-frame[data-focused="true"] [data-action="toggle-theme"] {
   display: none;
+}
+
+.app-frame[data-focused="true"] {
+  grid-template-columns: 0 minmax(0, 1fr);
+}
+
+.app-frame[data-focused="true"] .sidebar {
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(-100%);
 }
 
 .app-frame[data-focused="true"] .app-header {
