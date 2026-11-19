@@ -61,7 +61,7 @@ export function insertLink(view) {
     changes: { from: selection.from, to: selection.to, insert: inserted },
     selection: selectedText
       ? { anchor: urlStart, head: urlStart + url.length }
-      : { anchor: labelStart, head: labelStart + label.length },
+      : { anchor: urlStart, head: urlStart + url.length },
     scrollIntoView: true
   });
   focusEditor(view);

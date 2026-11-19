@@ -1,3 +1,4 @@
+import { undo } from '@codemirror/commands';
 import { markdown } from '@codemirror/lang-markdown';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
@@ -76,14 +77,14 @@ describe('link and task commands', () => {
       .toBe('https://');
   });
 
-  it('selects the label placeholder when no text is selected', () => {
+  it('selects the URL placeholder when no text is selected', () => {
     const view = createView('');
     view.dispatch({ selection: { anchor: 0 } });
 
     expect(insertLink(view)).toBe(true);
     expect(view.state.doc.toString()).toBe('[文字](https://)');
     expect(view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to))
-      .toBe('文字');
+      .toBe('https://');
   });
 
   it('toggles a task checkbox and converts a plain list item', () => {
@@ -129,9 +130,16 @@ describe('editor controls', () => {
       onSave: () => {}
     });
 
+    editor.view.dispatch({
+      changes: { from: editor.view.state.doc.length, insert: '!' }
+    });
+    expect(editor.getValue()).toBe('# 标题!');
+
     editor.setMode('source');
+    editor.setMode('split');
     editor.setMode('instant');
 
+    expect(undo(editor.view)).toBe(true);
     expect(editor.getValue()).toBe('# 标题');
     expect(parent.querySelector('.inkstone-mode-instant')).not.toBeNull();
     editor.destroy();
