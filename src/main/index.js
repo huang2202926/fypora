@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isSafeExternalUrl, registerIpcHandlers } from './ipc.js';
@@ -8,6 +8,76 @@ const currentDirectory = dirname(fileURLToPath(import.meta.url));
 let mainWindow = null;
 let documentDirty = false;
 let closeApproved = false;
+
+function sendCommand(command) {
+  mainWindow?.webContents.send('menu:command', command);
+}
+
+function installApplicationMenu() {
+  const template = [
+    {
+      label: '文件',
+      submenu: [
+        { label: '新建文档', accelerator: 'CommandOrControl+N', click: () => sendCommand('new-document') },
+        { label: '打开…', accelerator: 'CommandOrControl+O', click: () => sendCommand('open-document') },
+        { type: 'separator' },
+        { label: '保存', accelerator: 'CommandOrControl+S', click: () => sendCommand('save-document') },
+        { label: '另存为…', accelerator: 'CommandOrControl+Shift+S', click: () => sendCommand('save-as') },
+        { label: '导出 HTML…', click: () => sendCommand('export-html') },
+        { type: 'separator' },
+        { label: '退出', role: 'quit' }
+      ]
+    },
+    {
+      label: '编辑',
+      submenu: [
+        { label: '撤销', role: 'undo' },
+        { label: '重做', role: 'redo' },
+        { type: 'separator' },
+        { label: '剪切', role: 'cut' },
+        { label: '复制', role: 'copy' },
+        { label: '粘贴', role: 'paste' },
+        { label: '全选', role: 'selectAll' },
+        { type: 'separator' },
+        { label: '查找', accelerator: 'CommandOrControl+F', click: () => sendCommand('find') }
+      ]
+    },
+    {
+      label: '视图',
+      submenu: [
+        { label: '即时模式', accelerator: 'CommandOrControl+Shift+1', click: () => sendCommand('instant-mode') },
+        { label: '源码模式', accelerator: 'CommandOrControl+Shift+2', click: () => sendCommand('source-mode') },
+        { label: '分栏模式', accelerator: 'CommandOrControl+Shift+3', click: () => sendCommand('split-mode') },
+        { type: 'separator' },
+        { label: '专注模式', accelerator: 'F11', click: () => sendCommand('toggle-focus') },
+        { label: '打字机模式', click: () => sendCommand('toggle-typewriter') },
+        { label: '切换主题', accelerator: 'CommandOrControl+Shift+T', click: () => sendCommand('toggle-theme') },
+        { type: 'separator' },
+        { label: '放大界面', role: 'zoomIn' },
+        { label: '缩小界面', role: 'zoomOut' },
+        { label: '重置缩放', role: 'resetZoom' }
+      ]
+    },
+    {
+      label: '帮助',
+      submenu: [
+        {
+          label: '关于墨屿',
+          click: () => {
+            void dialog.showMessageBox({
+              type: 'info',
+              title: '关于墨屿',
+              message: '墨屿 Inkstone',
+              detail: '一个本地优先的 Windows Markdown 编辑器。'
+            });
+          }
+        }
+      ]
+    }
+  ];
+
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
 
 function createWindow() {
   documentDirty = false;
@@ -91,6 +161,7 @@ app.whenReady().then(() => {
   });
 
   createWindow();
+  installApplicationMenu();
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {

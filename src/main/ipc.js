@@ -1,3 +1,4 @@
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { FileService } from './file-service.js';
 import { RecoveryService } from './recovery-service.js';
@@ -55,12 +56,41 @@ export function registerIpcHandlers({
 
   handle('file:open', () => fileService.openDialog());
   handle('file:open-path', (filePath) => fileService.openPath(filePath));
+  handle('file:peek', (filePath) => fileService.peekPath(filePath));
   handle('file:save', (payload) => fileService.save(payload));
   handle('file:save-as', (payload) => fileService.saveAs(payload));
   handle('file:recent', () => fileService.readRecent());
   handle('file:remove-recent', (filePath) => fileService.removeRecent(filePath));
   handle('file:info', (filePath) => fileService.getInfo(filePath));
   handle('file:to-url', (filePath) => fileService.toFileUrl(filePath));
+  handle('file:resolve-image', (documentPath, source) =>
+    fileService.resolveImage(documentPath, source)
+  );
+  handle('file:export-html', async ({ html, defaultPath = '未命名.html' } = {}) => {
+    if (typeof html !== 'string' || !html.trim()) {
+      throw new TypeError('HTML content is required.');
+    }
+
+    const window = getWindow();
+    const options = {
+      title: '导出 HTML',
+      defaultPath,
+      filters: [{ name: 'HTML', extensions: ['html', 'htm'] }]
+    };
+    const result = window
+      ? await dialog.showSaveDialog(window, options)
+      : await dialog.showSaveDialog(options);
+
+    if (result.canceled || !result.filePath) {
+      return null;
+    }
+
+    const targetPath = /\.html?$/iu.test(result.filePath)
+      ? result.filePath
+      : `${result.filePath}.html`;
+    await writeFile(targetPath, html, 'utf8');
+    return targetPath;
+  });
 
   handle('recovery:write', (entry) => recoveryService.write(entry));
   handle('recovery:list', () => recoveryService.list());

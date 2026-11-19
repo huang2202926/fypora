@@ -9,10 +9,12 @@ import {
 } from 'node:fs/promises';
 import {
   basename,
+  dirname,
   extname,
   isAbsolute,
   join,
-  normalize
+  normalize,
+  resolve
 } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -183,12 +185,11 @@ export class FileService {
     return this.openPath(result.filePaths[0]);
   }
 
-  async openPath(filePath) {
+  async readDocument(filePath) {
     assertDocumentPath(filePath);
     const buffer = await readFile(filePath);
     const decoded = decodeMarkdown(buffer);
     const info = await stat(filePath);
-    await this.touchRecent(filePath);
 
     return {
       path: filePath,
@@ -199,6 +200,16 @@ export class FileService {
       size: info.size,
       mtimeMs: info.mtimeMs
     };
+  }
+
+  async openPath(filePath) {
+    const document = await this.readDocument(filePath);
+    await this.touchRecent(filePath);
+    return document;
+  }
+
+  async peekPath(filePath) {
+    return this.readDocument(filePath);
   }
 
   async save({ path: filePath, content, bom = false } = {}) {
@@ -321,5 +332,17 @@ export class FileService {
   toFileUrl(filePath) {
     assertImagePath(filePath);
     return pathToFileURL(filePath).href;
+  }
+
+  resolveImage(documentPath, source) {
+    const value = String(source ?? '').trim();
+    if (!value) return '';
+    if (/^(?:https?:|data:|file:)/iu.test(value)) return value;
+    if (/^[a-z][a-z0-9+.-]*:/iu.test(value)) return '';
+    if (!isDocumentPath(documentPath)) return '';
+
+    const candidate = resolve(dirname(documentPath), value);
+    assertImagePath(candidate);
+    return pathToFileURL(candidate).href;
   }
 }

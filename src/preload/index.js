@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
 
 function subscribe(channel, callback, transform = (...args) => args) {
   const listener = (_event, ...args) => callback(...transform(...args));
@@ -15,7 +15,18 @@ contextBridge.exposeInMainWorld('inkstone', {
     recent: () => ipcRenderer.invoke('file:recent'),
     removeRecent: (path) => ipcRenderer.invoke('file:remove-recent', path),
     info: (path) => ipcRenderer.invoke('file:info', path),
-    toFileUrl: (path) => ipcRenderer.invoke('file:to-url', path)
+    peek: (path) => ipcRenderer.invoke('file:peek', path),
+    toFileUrl: (path) => ipcRenderer.invoke('file:to-url', path),
+    resolveImage: (documentPath, source) =>
+      ipcRenderer.invoke('file:resolve-image', documentPath, source),
+    exportHtml: (payload) => ipcRenderer.invoke('file:export-html', payload),
+    pathForDroppedFile: (file) => {
+      try {
+        return webUtils.getPathForFile(file) || '';
+      } catch {
+        return '';
+      }
+    }
   },
   recovery: {
     write: (entry) => ipcRenderer.invoke('recovery:write', entry),

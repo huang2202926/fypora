@@ -146,6 +146,27 @@ describe('FileService', () => {
     );
   });
 
+  it('resolves relative preview images without refreshing recent files', async () => {
+    const directory = await createTemporaryDirectory();
+    const documentPath = join(directory, 'note.md');
+    const service = new FileService({
+      userDataPath: join(directory, 'user-data'),
+      dialog: {
+        showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
+        showSaveDialog: async () => ({ canceled: true, filePath: undefined })
+      }
+    });
+    await service.save({ path: documentPath, content: '# 图片' });
+    await service.writeRecent([]);
+
+    await service.peekPath(documentPath);
+
+    expect(service.resolveImage(documentPath, 'images/cover.png')).toMatch(
+      /^file:\/\/\/.*images\/cover\.png$/
+    );
+    expect(await service.readRecent()).toEqual([]);
+  });
+
   it('saves, reopens and remembers a Markdown file', async () => {
     const directory = await createTemporaryDirectory();
     const filePath = join(directory, 'note.md');
