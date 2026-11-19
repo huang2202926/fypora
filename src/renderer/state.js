@@ -64,14 +64,15 @@ export function loadDocument(state, document) {
   });
 }
 
-export function markDocumentSaved(state, document) {
-  const content = String(document?.content ?? state.content);
+export function markDocumentSaved(state, document, latestContent = state.content) {
+  const content = String(latestContent ?? '');
+  const savedContent = String(document?.content ?? content);
   return patchState(state, {
     path: String(document?.path ?? state.path),
     title: document?.name || state.title,
     content,
-    savedContent: content,
-    dirty: false,
+    savedContent,
+    dirty: content !== savedContent,
     bom: Boolean(document?.bom),
     mtimeMs: Number.isFinite(Number(document?.mtimeMs))
       ? Number(document.mtimeMs)

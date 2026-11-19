@@ -46,6 +46,23 @@ describe('document state', () => {
     });
   });
 
+  it('keeps edits made while a save is in flight dirty', () => {
+    const editing = updateContent(createInitialState(), '保存快照');
+    const editedDuringSave = updateContent(editing, '保存快照\\n\\n等待期间新增');
+    const saved = markDocumentSaved(editedDuringSave, {
+      path: 'C:\\notes\\draft.md',
+      name: 'draft.md',
+      content: '保存快照',
+      bom: false,
+      mtimeMs: 43
+    });
+
+    expect(saved.content).toBe('保存快照\\n\\n等待期间新增');
+    expect(saved.savedContent).toBe('保存快照');
+    expect(saved.dirty).toBe(true);
+    expect(saved.path).toBe('C:\\notes\\draft.md');
+  });
+
   it('keeps warnings unique by id', () => {
     const first = addWarning(createInitialState(), {
       id: 'external',

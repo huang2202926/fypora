@@ -636,29 +636,43 @@ function finishDecision(decision) {
   decisionInvoker = null;
 }
 
-async function clearCurrentRecovery() {
+async function clearRecoveryById(recoveryId, failureMessage) {
+  if (!recoveryId) return true;
   try {
-    await desktop.recovery.clear(currentRecoveryId);
-  } catch {
-    // Recovery cleanup is best effort and must not block document actions.
+    await desktop.recovery.clear(recoveryId);
+    return true;
+  } catch (error) {
+    if (failureMessage) reportError(failureMessage, error);
+    return false;
   }
 }
 
+async function clearCurrentRecovery(failureMessage = '恢复草稿清理失败') {
+  return clearRecoveryById(currentRecoveryId, failureMessage);
+}
+
 async function prepareDocumentTransition() {
-  if (!state.dirty) return true;
+  if (!state.dirty) return { allowed: true, recoveryIdToClear: null };
 
   const decision = await askDecision({
     title: '保存当前更改？',
     message: '打开其他文档前，请先处理当前文档中的未保存内容。'
   });
 
-  if (decision === 'cancel') return false;
-  if (decision === 'save') return saveDocument();
-  if (decision === 'discard') {
-    await clearCurrentRecovery();
-    return true;
+  if (decision === 'cancel') return { allowed: false, recoveryIdToClear: null };
+  if (decision === 'save') {
+    return {
+      allowed: await saveDocument(),
+      recoveryIdToClear: null
+    };
   }
-  return false;
+  if (decision === 'discard') {
+    return {
+      allowed: true,
+      recoveryIdToClear: currentRecoveryId
+    };
+  }
+  return { allowed: false, recoveryIdToClear: null };
 }
 
 async function loadDocumentIntoEditor(document) {
@@ -676,11 +690,13 @@ async function loadDocumentIntoEditor(document) {
 }
 
 async function openDocumentFromDialog() {
-  if (!(await prepareDocumentTransition())) return false;
+  const transition = await prepareDocumentTransition();
+  if (!transition.allowed) return false;
   try {
     const document = await desktop.files.open();
     if (!document) return false;
     await loadDocumentIntoEditor(document);
+    await clearRecoveryById(transition.recoveryIdToClear, '旧文档恢复草稿清理失败');
     return true;
   } catch (error) {
     reportError('打开文件失败，请确认文件为 UTF-8 编码', error);
@@ -689,10 +705,13 @@ async function openDocumentFromDialog() {
 }
 
 async function openDocumentAtPath(filePath) {
-  if (!filePath || !(await prepareDocumentTransition())) return false;
+  if (!filePath) return false;
+  const transition = await prepareDocumentTransition();
+  if (!transition.allowed) return false;
   try {
     const document = await desktop.files.openPath(filePath);
     await loadDocumentIntoEditor(document);
+    await clearRecoveryById(transition.recoveryIdToClear, '旧文档恢复草稿清理失败');
     return true;
   } catch (error) {
     reportError('打开文件失败，请确认文件存在且为 UTF-8 编码', error);
@@ -728,13 +747,20 @@ async function saveDocument(saveAs = false) {
         : await desktop.files.save({ path: state.path, content: state.content, bom: state.bom });
 
     if (!saved) return false;
-    state = markDocumentSaved(state, saved);
-    await desktop.recovery.clear(currentRecoveryId);
+    const latestContent = editor?.getValue() ?? state.content;
+    const previousRecoveryId = currentRecoveryId;
+    state = markDocumentSaved(state, saved, latestContent);
     currentRecoveryId = createRecoveryId();
     externalDiskDocument = null;
     refreshDocumentChrome();
     await loadRecentDocuments();
-    setStatus(`已保存 ${new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}`);
+    await clearRecoveryById(previousRecoveryId, '文件已保存，但恢复草稿清理失败');
+    if (state.dirty) {
+      scheduleRecovery();
+      setStatus('已保存到磁盘，仍有未保存更改');
+    } else {
+      setStatus(`已保存 ${new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}`);
+    }
     return true;
   } catch (error) {
     reportError('保存失败，请检查文件权限', error);
@@ -743,7 +769,8 @@ async function saveDocument(saveAs = false) {
 }
 
 async function newDocument() {
-  if (!(await prepareDocumentTransition())) return false;
+  const transition = await prepareDocumentTransition();
+  if (!transition.allowed) return false;
   state = loadDocument(state, {
     path: '',
     name: '未命名',
@@ -757,6 +784,7 @@ async function newDocument() {
   refreshDocumentChrome();
   refreshOutlineNow();
   renderPreviewNow();
+  await clearRecoveryById(transition.recoveryIdToClear, '旧文档恢复草稿清理失败');
   setStatus('已新建文档');
   editor?.focus();
   return true;
@@ -830,7 +858,8 @@ async function initializeRecovery() {
 async function restoreNextRecovery() {
   const entry = recoveryEntries[0];
   if (!entry) return false;
-  if (!(await prepareDocumentTransition())) return false;
+  const transition = await prepareDocumentTransition();
+  if (!transition.allowed) return false;
 
   try {
     let diskDocument = null;
@@ -862,6 +891,9 @@ async function restoreNextRecovery() {
     refreshDocumentChrome();
     refreshOutlineNow();
     renderPreviewNow();
+    if (transition.recoveryIdToClear !== entry.id) {
+      await clearRecoveryById(transition.recoveryIdToClear, '旧文档恢复草稿清理失败');
+    }
     recoveryEntries = recoveryEntries.filter((item) => item.id !== entry.id);
     showRecoveryWarning();
     setStatus('已恢复未保存草稿');
