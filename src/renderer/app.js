@@ -197,6 +197,8 @@ let externalCheckBusy = false;
 let externalDiskDocument = null;
 let decisionResolver = null;
 let decisionInvoker = null;
+let responsiveSidebarAutoCollapsed = false;
+const narrowLayoutQuery = window.matchMedia('(max-width: 980px)');
 
 function createRecoveryId() {
   if (globalThis.crypto?.randomUUID) {
@@ -289,6 +291,18 @@ function refreshModeChrome() {
 
   elements.previewPane.hidden = state.viewMode !== 'split';
   elements.editorPane.hidden = false;
+}
+
+function syncResponsiveSidebar() {
+  if (narrowLayoutQuery.matches && state.sidebarOpen) {
+    responsiveSidebarAutoCollapsed = true;
+    state = patchState(state, { sidebarOpen: false });
+    refreshModeChrome();
+  } else if (!narrowLayoutQuery.matches && responsiveSidebarAutoCollapsed) {
+    responsiveSidebarAutoCollapsed = false;
+    state = patchState(state, { sidebarOpen: true });
+    refreshModeChrome();
+  }
 }
 
 function applyEditorDocument(content) {
@@ -1284,6 +1298,8 @@ async function initialize() {
   }
   state = patchState(state, { theme: savedTheme });
 
+  syncResponsiveSidebar();
+  narrowLayoutQuery.addEventListener('change', syncResponsiveSidebar);
   initializeEditor();
   bindEvents();
   refreshDocumentChrome();
