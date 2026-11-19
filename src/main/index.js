@@ -1,6 +1,7 @@
-import { app, BrowserWindow, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isSafeExternalUrl, registerIpcHandlers } from './ipc.js';
 
 const currentDirectory = dirname(fileURLToPath(import.meta.url));
 
@@ -8,16 +9,10 @@ let mainWindow = null;
 let documentDirty = false;
 let closeApproved = false;
 
-function isSafeExternalUrl(url) {
-  try {
-    const parsed = new URL(url);
-    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
-  } catch {
-    return false;
-  }
-}
-
 function createWindow() {
+  documentDirty = false;
+  closeApproved = false;
+
   const window = new BrowserWindow({
     width: 1280,
     height: 820,
@@ -76,29 +71,25 @@ function createWindow() {
   mainWindow = window;
 }
 
-ipcMain.on('document:set-dirty', (_event, dirty) => {
-  documentDirty = Boolean(dirty);
-});
-
-ipcMain.on('window:resolve-close', (_event, allow) => {
-  if (!allow) {
-    return;
-  }
-
-  closeApproved = true;
-  mainWindow?.close();
-});
-
-ipcMain.handle('system:open-external', async (_event, url) => {
-  if (!isSafeExternalUrl(url)) {
-    throw new Error('Only HTTP and HTTPS links can be opened externally.');
-  }
-
-  await shell.openExternal(url);
-  return true;
-});
-
 app.whenReady().then(() => {
+  registerIpcHandlers({
+    ipcMain,
+    app,
+    dialog,
+    shell,
+    getWindow: () => mainWindow,
+    setDocumentDirty: (dirty) => {
+      documentDirty = dirty;
+    },
+    approveClose: (allow) => {
+      if (!allow) {
+        return;
+      }
+      closeApproved = true;
+      mainWindow?.close();
+    }
+  });
+
   createWindow();
 
   app.on('activate', () => {

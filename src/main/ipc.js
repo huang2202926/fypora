@@ -1,0 +1,90 @@
+import { join } from 'node:path';
+import { FileService } from './file-service.js';
+import { RecoveryService } from './recovery-service.js';
+
+export function isSafeExternalUrl(url) {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+function senderIsWindow(event, getWindow) {
+  const window = getWindow();
+  return Boolean(window && !window.isDestroyed() && event.sender === window.webContents);
+}
+
+export function registerIpcHandlers({
+  ipcMain,
+  app,
+  dialog,
+  shell,
+  getWindow,
+  setDocumentDirty,
+  approveClose
+}) {
+  const userDataPath = app.getPath('userData');
+  const fileService = new FileService({
+    userDataPath,
+    dialog,
+    getWindow
+  });
+  const recoveryService = new RecoveryService(join(userDataPath, 'recovery'));
+  const channels = [];
+
+  function handle(channel, listener) {
+    channels.push(channel);
+    ipcMain.handle(channel, async (event, ...args) => {
+      if (!senderIsWindow(event, getWindow)) {
+        throw new Error('IPC request did not come from the active editor window.');
+      }
+      return listener(...args);
+    });
+  }
+
+  function on(channel, listener) {
+    channels.push(channel);
+    ipcMain.on(channel, (event, ...args) => {
+      if (senderIsWindow(event, getWindow)) {
+        listener(...args);
+      }
+    });
+  }
+
+  handle('file:open', () => fileService.openDialog());
+  handle('file:open-path', (filePath) => fileService.openPath(filePath));
+  handle('file:save', (payload) => fileService.save(payload));
+  handle('file:save-as', (payload) => fileService.saveAs(payload));
+  handle('file:recent', () => fileService.readRecent());
+  handle('file:remove-recent', (filePath) => fileService.removeRecent(filePath));
+  handle('file:info', (filePath) => fileService.getInfo(filePath));
+  handle('file:to-url', (filePath) => fileService.toFileUrl(filePath));
+
+  handle('recovery:write', (entry) => recoveryService.write(entry));
+  handle('recovery:list', () => recoveryService.list());
+  handle('recovery:clear', (id) => recoveryService.clear(id));
+
+  handle('system:open-external', async (url) => {
+    if (!isSafeExternalUrl(url)) {
+      throw new Error('Only HTTP and HTTPS links can be opened externally.');
+    }
+    await shell.openExternal(url);
+    return true;
+  });
+
+  on('document:set-dirty', (dirty) => setDocumentDirty(Boolean(dirty)));
+  on('window:resolve-close', (allow) => approveClose(Boolean(allow)));
+
+  return {
+    fileService,
+    recoveryService,
+    dispose() {
+      for (const channel of channels) {
+        ipcMain.removeHandler(channel);
+        ipcMain.removeAllListeners(channel);
+      }
+    }
+  };
+}
