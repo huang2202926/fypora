@@ -177,4 +177,64 @@ describe('final data-integrity fixes', () => {
     await clearing;
     expect(clear).toHaveBeenCalledWith('draft-a');
   });
+
+  it('waits for every write sharing a recovery id before clearing it', async () => {
+    let finishFirst;
+    let finishSecond;
+    const firstWrite = new Promise((resolve) => {
+      finishFirst = resolve;
+    });
+    const secondWrite = new Promise((resolve) => {
+      finishSecond = resolve;
+    });
+    const clear = vi.fn(async () => true);
+    const coordinator = createRecoveryCoordinator();
+
+    coordinator.track('draft-shared', firstWrite);
+    coordinator.track('draft-shared', secondWrite);
+    const clearing = coordinator.clear('draft-shared', clear);
+
+    finishSecond();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(clear).not.toHaveBeenCalled();
+
+    finishFirst();
+    await clearing;
+    expect(clear).toHaveBeenCalledOnce();
+    expect(clear).toHaveBeenCalledWith('draft-shared');
+  });
+
+  it('clears again when a write is tracked while the first clear is running', async () => {
+    let finishFirst;
+    let finishLate;
+    let releaseFirstClear;
+    const firstClearStarted = new Promise((resolve) => {
+      releaseFirstClear = resolve;
+    });
+    const firstWrite = new Promise((resolve) => {
+      finishFirst = resolve;
+    });
+    const lateWrite = new Promise((resolve) => {
+      finishLate = resolve;
+    });
+    const clear = vi.fn(async () => {
+      if (clear.mock.calls.length === 1) {
+        releaseFirstClear();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+    });
+    const coordinator = createRecoveryCoordinator();
+
+    coordinator.track('draft-live', firstWrite);
+    const clearing = coordinator.clear('draft-live', clear);
+    finishFirst();
+    await firstClearStarted;
+    coordinator.track('draft-live', lateWrite);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(clear).toHaveBeenCalledOnce();
+
+    finishLate();
+    await clearing;
+    expect(clear).toHaveBeenCalledTimes(2);
+  });
 });
