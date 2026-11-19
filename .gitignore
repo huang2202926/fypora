@@ -1,6 +1,7 @@
 node_modules/
 out/
 dist/
+dist-final/
 coverage/
 .superpowers/
 .vite/
