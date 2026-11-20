@@ -1,8 +1,17 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron';
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  Menu,
+  nativeTheme,
+  shell
+} from 'electron';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isSafeExternalUrl, registerIpcHandlers } from './ipc.js';
 import { extractDocumentArgument } from './open-arguments.js';
+import { createWindowOptions } from './window-options.js';
 import { getTitleBarOverlay } from '../shared/window-theme.js';
 
 const currentDirectory = dirname(fileURLToPath(import.meta.url));
@@ -75,6 +84,8 @@ function installApplicationMenu() {
         { type: 'separator' },
         { label: '专注模式', accelerator: 'F11', click: () => sendCommand('toggle-focus') },
         { label: '打字机模式', click: () => sendCommand('toggle-typewriter') },
+        { label: '使用浅色主题', click: () => sendCommand('light-theme') },
+        { label: '使用深色主题', click: () => sendCommand('dark-theme') },
         { label: '切换主题', accelerator: 'CommandOrControl+Shift+T', click: () => sendCommand('toggle-theme') },
         { type: 'separator' },
         { label: '命令面板', accelerator: 'CommandOrControl+Shift+P', click: () => sendCommand('open-palette') },
@@ -109,23 +120,11 @@ function createWindow() {
   documentDirty = false;
   closeApproved = false;
 
-  const window = new BrowserWindow({
-    width: 1280,
-    height: 820,
-    minWidth: 860,
-    minHeight: 580,
-    backgroundColor: '#f7f2e8',
-    title: 'Inkstone',
-    titleBarStyle: 'hidden',
-    titleBarOverlay: getTitleBarOverlay('light'),
-    webPreferences: {
-      preload: join(currentDirectory, '../preload/index.js'),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-      webSecurity: true
-    }
-  });
+  const window = new BrowserWindow(
+    createWindowOptions({
+      preloadPath: join(currentDirectory, '../preload/index.js')
+    })
+  );
 
   window.on('close', (event) => {
     if (!documentDirty || closeApproved) {
@@ -185,7 +184,7 @@ if (!hasSingleInstanceLock) {
       },
       setWindowTheme: (theme) => {
         if (!mainWindow || mainWindow.isDestroyed()) return;
-        mainWindow.setTitleBarOverlay(getTitleBarOverlay(theme));
+        nativeTheme.themeSource = theme === 'dark' ? 'dark' : 'light';
         mainWindow.setBackgroundColor(getTitleBarOverlay(theme).color);
       },
       approveClose: (allow) => {

@@ -174,7 +174,7 @@ const elements = {
   sidebar: document.querySelector('#sidebar'),
   title: document.querySelector('#document-title'),
   dirty: document.querySelector('#dirty-indicator'),
-  modeButtons: [...document.querySelectorAll('[data-mode]')],
+  modeButtons: [...document.querySelectorAll('.mode-switcher button[data-mode]')],
   outline: document.querySelector('#outline-list'),
   outlineCount: document.querySelector('#outline-count'),
   recent: document.querySelector('#recent-list'),
@@ -1100,6 +1100,8 @@ const commandDefinitions = [
   { id: 'instant-mode', label: '切换到即时模式', hint: 'Ctrl+Shift+1', run: () => setViewMode('instant') },
   { id: 'source-mode', label: '切换到源码模式', hint: 'Ctrl+Shift+2', run: () => setViewMode('source') },
   { id: 'split-mode', label: '切换到分栏模式', hint: 'Ctrl+Shift+3', run: () => setViewMode('split') },
+  { id: 'light-theme', label: '使用浅色主题', hint: '命令面板', run: () => applyTheme('light') || true },
+  { id: 'dark-theme', label: '使用深色主题', hint: '命令面板', run: () => applyTheme('dark') || true },
   { id: 'toggle-theme', label: '切换浅色 / 深色主题', hint: 'Ctrl+Shift+T', run: toggleTheme },
   { id: 'toggle-focus', label: '专注模式', hint: 'F11', run: toggleFocus },
   { id: 'toggle-typewriter', label: '打字机模式', hint: '命令面板', run: toggleTypewriter },
@@ -1242,7 +1244,7 @@ function bindEvents() {
       return;
     }
 
-    const modeButton = event.target.closest('[data-mode]');
+    const modeButton = event.target.closest('.mode-switcher button[data-mode]');
     if (modeButton) {
       setViewMode(modeButton.dataset.mode);
       return;

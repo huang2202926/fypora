@@ -1,6 +1,6 @@
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { markdown } from '@codemirror/lang-markdown';
-import { defaultHighlightStyle, syntaxHighlighting } from '@codemirror/language';
+import { syntaxHighlighting } from '@codemirror/language';
 import { languages } from '@codemirror/language-data';
 import { search, searchKeymap } from '@codemirror/search';
 import { Compartment, EditorState, Prec } from '@codemirror/state';
@@ -14,6 +14,7 @@ import {
   lineNumbers
 } from '@codemirror/view';
 import { insertLink, wrapSelection } from './commands.js';
+import { editorHighlightStyle } from './editor-highlight.js';
 import { createInstantPreview, instantPreviewTheme } from './instant-preview.js';
 
 const editorTheme = EditorView.theme({
@@ -151,7 +152,7 @@ export function createEditor({
         highlightActiveLine(),
         EditorState.allowMultipleSelections.of(true),
         EditorView.lineWrapping,
-        syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
+        syntaxHighlighting(editorHighlightStyle, { fallback: true }),
         markdown({ codeLanguages: languages }),
         search({ top: true }),
         keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap]),

@@ -38,6 +38,13 @@ export const MARKDOWN_FILTERS = [
 
 const UTF8_BOM = Buffer.from([0xef, 0xbb, 0xbf]);
 
+function bringWindowForward(window) {
+  if (!window || window.isDestroyed?.()) return;
+  if (window.isMinimized?.()) window.restore?.();
+  window.show?.();
+  window.focus?.();
+}
+
 function assertAbsolutePath(filePath) {
   if (typeof filePath !== 'string' || !isAbsolute(filePath)) {
     throw new TypeError('A valid absolute file path is required.');
@@ -231,6 +238,7 @@ export class FileService {
       filters: MARKDOWN_FILTERS
     };
     const window = this.getWindow?.();
+    bringWindowForward(window);
     const result = window
       ? await this.dialog.showOpenDialog(window, options)
       : await this.dialog.showOpenDialog(options);
@@ -319,6 +327,7 @@ export class FileService {
       filters: MARKDOWN_FILTERS
     };
     const window = this.getWindow?.();
+    bringWindowForward(window);
     const result = window
       ? await this.dialog.showSaveDialog(window, options)
       : await this.dialog.showSaveDialog(options);

@@ -77,6 +77,33 @@ describe('normalizeRecentFiles', () => {
 });
 
 describe('FileService', () => {
+  it('brings the editor window forward before opening the file dialog', async () => {
+    const directory = await createTemporaryDirectory();
+    const calls = [];
+    const window = {
+      isDestroyed: () => false,
+      isMinimized: () => false,
+      show: () => calls.push('show'),
+      focus: () => calls.push('focus')
+    };
+    const service = new FileService({
+      userDataPath: join(directory, 'user-data'),
+      getWindow: () => window,
+      dialog: {
+        showOpenDialog: async (parent) => {
+          calls.push('dialog');
+          expect(parent).toBe(window);
+          return { canceled: true, filePaths: [] };
+        },
+        showSaveDialog: async () => ({ canceled: true, filePath: undefined })
+      }
+    });
+
+    await service.openDialog();
+
+    expect(calls).toEqual(['show', 'focus', 'dialog']);
+  });
+
   it('rejects unsupported open paths before reading them', async () => {
     const directory = await createTemporaryDirectory();
     const filePath = join(directory, 'payload.exe');

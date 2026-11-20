@@ -64,7 +64,7 @@
   --text: #f0e7da;
   --text-soft: #c9bdad;
   --muted: #b0a393;
-  --faint: #948777;
+  --faint: #a09382;
   --border: #39342c;
   --border-strong: #51493e;
   --accent: #dfa45f;
@@ -86,6 +86,14 @@
   --inline-code: rgba(223, 188, 148, 0.11);
   --code: #28241f;
   --blockquote: #c9bdad;
+  --inkstone-text: var(--text);
+  --inkstone-muted: var(--muted);
+  --inkstone-accent: var(--accent);
+  --inkstone-selection: var(--selection);
+  --inkstone-border: var(--border);
+  --inkstone-editor-marker: var(--faint);
+  --inkstone-inline-code-bg: var(--inline-code);
+  --inkstone-code-bg: var(--code);
   --inkstone-link: #e5ad6c;
 }
 
@@ -207,7 +215,6 @@ dialog,
   padding: 10px 152px 8px 12px;
   border-bottom: 1px solid var(--border);
   background: color-mix(in srgb, var(--workspace) 94%, transparent);
-  -webkit-app-region: drag;
 }
 
 .header-leading,
@@ -1268,7 +1275,7 @@ input:focus-visible,
 }
 
 .cm-md-mark {
-  opacity: 0.54;
+  opacity: 0.72;
   transition: opacity 120ms ease;
 }
 

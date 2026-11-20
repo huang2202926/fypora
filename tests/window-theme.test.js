@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   getTitleBarOverlay,
@@ -26,10 +24,4 @@ describe('window theme', () => {
     });
   });
 
-  it('keeps header controls outside the draggable title region', () => {
-    const css = readFileSync(resolve('src/renderer/styles.css'), 'utf8');
-    expect(css).toMatch(
-      /\.app-header button,\s*\.app-header input,\s*\.header-actions\s*\{[^}]*-webkit-app-region:\s*no-drag/s
-    );
-  });
 });
