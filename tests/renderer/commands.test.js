@@ -168,4 +168,52 @@ describe('instant Markdown preview', () => {
     expect(parent.querySelector('.cm-md-strong')).not.toBeNull();
     expect(parent.querySelector('.cm-md-inline-code')).not.toBeNull();
   });
+
+  it('renders formatted content away from the cursor and reveals source markers on the active line', () => {
+    const parent = document.createElement('div');
+    document.body.appendChild(parent);
+    const source = [
+      '# 一级标题',
+      '',
+      '普通 **重点**、*斜体*、`代码`、[链接](https://example.com)',
+      '',
+      '- 列表项',
+      '',
+      '```js',
+      'const value = 1;',
+      '```',
+      '',
+      '末尾'
+    ].join('\n');
+    const view = new EditorView({
+      state: EditorState.create({
+        doc: source,
+        selection: { anchor: source.length },
+        extensions: [
+          markdown(),
+          createInstantPreview({ getMode: () => 'instant' })
+        ]
+      }),
+      parent
+    });
+    views.push(view);
+
+    const content = parent.querySelector('.cm-content');
+    expect(view.state.doc.toString()).toBe(source);
+    expect(content.textContent).toContain('一级标题');
+    expect(content.textContent).toContain('重点');
+    expect(content.textContent).toContain('链接');
+    expect(content.textContent).toContain('const value = 1;');
+    expect(content.textContent).not.toContain('**重点**');
+    expect(content.textContent).not.toContain('`代码`');
+    expect(content.textContent).not.toContain('[链接](https://example.com)');
+    expect(content.textContent).not.toContain('```js');
+    expect(parent.querySelector('.cm-md-list-item')?.dataset.listMarker).toBe('•');
+
+    view.dispatch({ selection: { anchor: source.indexOf('普通') } });
+
+    expect(content.textContent).toContain('**重点**');
+    expect(content.textContent).toContain('`代码`');
+    expect(content.textContent).toContain('[链接](https://example.com)');
+  });
 });

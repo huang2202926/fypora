@@ -1279,14 +1279,31 @@ input:focus-visible,
   transition: opacity 120ms ease;
 }
 
-.cm-md-cursor-context .cm-md-mark,
-.cm-line:hover .cm-md-mark {
-  opacity: 0.86;
+.cm-md-cursor-context .cm-md-mark {
+  opacity: 0.68;
 }
 
 .cm-md-blockquote {
   padding-left: 16px;
   color: var(--blockquote) !important;
+}
+
+.cm-md-list-item {
+  position: relative;
+  padding-left: 1.35em !important;
+}
+
+.cm-md-list-item::before {
+  position: absolute;
+  left: 0;
+  color: var(--accent);
+  content: attr(data-list-marker);
+  font-family: var(--font-ui);
+  font-variant-numeric: tabular-nums;
+}
+
+.cm-md-cursor-context.cm-md-list-item::before {
+  display: none;
 }
 
 .cm-md-code-line {

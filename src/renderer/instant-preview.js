@@ -20,9 +20,11 @@ const headingDecoration = Array.from({ length: 6 }, (_, index) =>
 );
 const blockquoteDecoration = Decoration.line({ class: 'cm-md-blockquote' });
 const codeLineDecoration = Decoration.line({ class: 'cm-md-code-line' });
+const hiddenDecoration = Decoration.replace({});
 const markDecoration = Decoration.mark({ class: 'cm-md-mark' });
 const strongDecoration = Decoration.mark({ class: 'cm-md-strong' });
 const emphasisDecoration = Decoration.mark({ class: 'cm-md-emphasis' });
+const strikethroughDecoration = Decoration.mark({ class: 'cm-md-strike' });
 const inlineCodeDecoration = Decoration.mark({ class: 'cm-md-inline-code' });
 const linkDecoration = Decoration.mark({ class: 'cm-md-link' });
 
@@ -32,43 +34,122 @@ function addMark(decorations, from, to, decoration) {
   }
 }
 
-function addDelimitedMarks(decorations, line, pattern, decoration, markerLength) {
-  for (const match of line.text.matchAll(pattern)) {
-    const start = line.from + match.index;
-    const contentStart = start + markerLength;
-    const contentEnd = contentStart + match[1].length;
-    const end = contentEnd + markerLength;
-
-    addMark(decorations, start, contentStart, markDecoration);
-    addMark(decorations, contentStart, contentEnd, decoration);
-    addMark(decorations, contentEnd, end, markDecoration);
-  }
+function addSyntax(decorations, from, to, selected) {
+  if (to <= from) return;
+  decorations.push(
+    (selected ? markDecoration : hiddenDecoration).range(from, to)
+  );
 }
 
-function addInlineDecorations(decorations, line) {
+function overlapsRanges(from, to, ranges) {
+  return ranges.some((range) => range.from < to && range.to > from);
+}
+
+function addInlineDecorations(decorations, line, selected) {
+  const protectedRanges = [];
+
+  for (const match of line.text.matchAll(/(!?)\[([^\]\n]+)\]\(([^)\n]+)\)/g)) {
+    const start = line.from + match.index;
+    const prefixLength = match[1] ? 2 : 1;
+    const textStart = start + prefixLength;
+    const textEnd = textStart + match[2].length;
+    const destinationStart = textEnd + 2;
+    const destinationEnd = destinationStart + match[3].length;
+    const end = destinationEnd + 1;
+
+    addSyntax(decorations, start, textStart, selected);
+    addMark(decorations, textStart, textEnd, linkDecoration);
+    addSyntax(decorations, textEnd, destinationStart, selected);
+    addSyntax(decorations, destinationStart, destinationEnd, selected);
+    addSyntax(decorations, destinationEnd, end, selected);
+    protectedRanges.push({ from: start, to: end });
+  }
+
   for (const match of line.text.matchAll(/(?<!\*)\*\*([^*\n]+)\*\*(?!\*)/g)) {
     const start = line.from + match.index;
-    addMark(decorations, start, start + 2, markDecoration);
+    const end = start + match[0].length;
+    if (overlapsRanges(start, end, protectedRanges)) continue;
+    addSyntax(decorations, start, start + 2, selected);
     addMark(decorations, start + 2, start + 2 + match[1].length, strongDecoration);
-    addMark(decorations, start + 2 + match[1].length, start + 4 + match[1].length, markDecoration);
+    addSyntax(
+      decorations,
+      start + 2 + match[1].length,
+      start + 4 + match[1].length,
+      selected
+    );
   }
 
   for (const match of line.text.matchAll(/(?<!\*)\*([^*\n]+)\*(?!\*)/g)) {
     const start = line.from + match.index;
-    addMark(decorations, start, start + 1, markDecoration);
+    const end = start + match[0].length;
+    if (overlapsRanges(start, end, protectedRanges)) continue;
+    addSyntax(decorations, start, start + 1, selected);
     addMark(decorations, start + 1, start + 1 + match[1].length, emphasisDecoration);
-    addMark(decorations, start + 1 + match[1].length, start + 2 + match[1].length, markDecoration);
+    addSyntax(
+      decorations,
+      start + 1 + match[1].length,
+      start + 2 + match[1].length,
+      selected
+    );
   }
 
-  addDelimitedMarks(decorations, line, /`([^`\n]+)`/g, inlineCodeDecoration, 1);
-
-  for (const match of line.text.matchAll(/\[([^\]\n]+)\]\(([^)\n]+)\)/g)) {
+  for (const match of line.text.matchAll(/~~([^~\n]+)~~/g)) {
     const start = line.from + match.index;
-    const linkStart = start + 1;
-    const linkEnd = linkStart + match[1].length;
-    addMark(decorations, start, start + match[0].length, linkDecoration);
-    addMark(decorations, linkStart, linkEnd, markDecoration);
+    const end = start + match[0].length;
+    if (overlapsRanges(start, end, protectedRanges)) continue;
+    addSyntax(decorations, start, start + 2, selected);
+    addMark(
+      decorations,
+      start + 2,
+      start + 2 + match[1].length,
+      strikethroughDecoration
+    );
+    addSyntax(
+      decorations,
+      start + 2 + match[1].length,
+      end,
+      selected
+    );
   }
+
+  for (const match of line.text.matchAll(/`([^`\n]+)`/g)) {
+    const start = line.from + match.index;
+    const contentStart = start + 1;
+    const contentEnd = contentStart + match[1].length;
+    const end = contentEnd + 1;
+    if (overlapsRanges(start, end, protectedRanges)) continue;
+    addSyntax(decorations, start, contentStart, selected);
+    addMark(decorations, contentStart, contentEnd, inlineCodeDecoration);
+    addSyntax(decorations, contentEnd, end, selected);
+  }
+}
+
+function addListDecoration(decorations, line, selected) {
+  const task = line.text.match(/^(\s*)([-+*])(\s+)(\[[ xX]\])\s+/);
+  const unordered = task ? null : line.text.match(/^(\s*)([-+*])(\s+)/);
+  const ordered = task || unordered
+    ? null
+    : line.text.match(/^(\s*)(\d+[.)])(\s+)/);
+  const match = task ?? unordered ?? ordered;
+  if (!match) return;
+
+  const marker = task
+    ? (task[4].toLowerCase() === '[x]' ? '☑' : '☐')
+    : unordered
+      ? '•'
+      : ordered[2];
+  addSyntax(
+    decorations,
+    line.from + match[1].length,
+    line.from + match[0].length,
+    selected
+  );
+  decorations.push(
+    Decoration.line({
+      class: 'cm-md-list-item',
+      attributes: { 'data-list-marker': marker }
+    }).range(line.from)
+  );
 }
 
 function offsetInSelectionRanges(state, from, to) {
@@ -77,8 +158,8 @@ function offsetInSelectionRanges(state, from, to) {
   );
 }
 
-function fencedCodeLineSet(state, visibleFromLine, visibleToLine) {
-  const result = new Set();
+function fencedCodeInfo(state, visibleFromLine, visibleToLine) {
+  const result = { codeLines: new Set(), fenceLines: new Set() };
   let fence = '';
 
   for (let lineNumber = 1; lineNumber < visibleFromLine; lineNumber += 1) {
@@ -93,14 +174,14 @@ function fencedCodeLineSet(state, visibleFromLine, visibleToLine) {
     const text = state.doc.line(lineNumber).text;
     const match = text.match(/^\s*(```|~~~)/);
     if (match) {
-      result.add(lineNumber);
+      result.fenceLines.add(lineNumber);
       if (!fence) {
         fence = match[1];
       } else if (match[1] === fence) {
         fence = '';
       }
     } else if (fence) {
-      result.add(lineNumber);
+      result.codeLines.add(lineNumber);
     }
   }
 
@@ -127,7 +208,7 @@ function buildDecorations(view, mode) {
   for (const range of ranges) {
     const fromLine = state.doc.lineAt(range.from).number;
     const toLine = state.doc.lineAt(Math.max(range.from, range.to - 1)).number;
-    const codeLines = fencedCodeLineSet(state, fromLine, toLine);
+    const codeInfo = fencedCodeInfo(state, fromLine, toLine);
 
     for (let number = fromLine; number <= toLine; number += 1) {
       const line = state.doc.line(number);
@@ -137,7 +218,13 @@ function buildDecorations(view, mode) {
         decorations.push(Decoration.line({ class: 'cm-md-cursor-context' }).range(line.from));
       }
 
-      if (codeLines.has(number)) {
+      if (codeInfo.fenceLines.has(number)) {
+        addSyntax(decorations, line.from, line.to, selected);
+        decorations.push(codeLineDecoration.range(line.from));
+        continue;
+      }
+
+      if (codeInfo.codeLines.has(number)) {
         decorations.push(codeLineDecoration.range(line.from));
         continue;
       }
@@ -145,16 +232,22 @@ function buildDecorations(view, mode) {
       const heading = line.text.match(/^(#{1,6})(?:\s+|$)/);
       if (heading) {
         decorations.push(headingDecoration[heading[1].length - 1].range(line.from));
-        addMark(decorations, line.from, line.from + heading[1].length, markDecoration);
+        addSyntax(decorations, line.from, line.from + heading[0].length, selected);
       }
 
-      if (/^\s*>/.test(line.text)) {
+      const blockquote = line.text.match(/^(\s*>)(\s?)/);
+      if (blockquote) {
         decorations.push(blockquoteDecoration.range(line.from));
-        const markerStart = line.text.indexOf('>');
-        addMark(decorations, line.from + markerStart, line.from + markerStart + 1, markDecoration);
+        addSyntax(
+          decorations,
+          line.from,
+          line.from + blockquote[0].length,
+          selected
+        );
       }
 
-      addInlineDecorations(decorations, line);
+      addListDecoration(decorations, line, selected);
+      addInlineDecorations(decorations, line, selected);
     }
   }
 
@@ -189,6 +282,7 @@ export const instantPreviewTheme = EditorView.baseTheme({
   '.cm-md-mark': { color: 'var(--inkstone-editor-marker, #9a8d80)' },
   '.cm-md-strong': { fontWeight: '700' },
   '.cm-md-emphasis': { fontStyle: 'italic' },
+  '.cm-md-strike': { textDecoration: 'line-through' },
   '.cm-md-inline-code': {
     fontFamily: 'Consolas, "SFMono-Regular", monospace',
     background: 'var(--inkstone-inline-code-bg, rgba(120, 100, 80, 0.10))',
