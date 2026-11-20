@@ -313,8 +313,8 @@ function refreshModeChrome() {
     themeButton.innerHTML = icon(state.theme === 'dark' ? 'sun' : 'moon');
   }
 
-  elements.previewPane.hidden = state.viewMode !== 'split';
-  elements.editorPane.hidden = false;
+  elements.previewPane.hidden = !['instant', 'split'].includes(state.viewMode);
+  elements.editorPane.hidden = state.viewMode === 'instant';
   elements.splitDivider.hidden =
     state.viewMode !== 'split' || narrowLayoutQuery.matches;
   applySplitRatio(splitRatio);
@@ -345,7 +345,9 @@ function afterContentChange() {
   refreshDocumentChrome();
   scheduleOutline();
   scheduleRecovery();
-  if (state.viewMode === 'split') schedulePreview();
+  if (state.viewMode === 'instant' || state.viewMode === 'split') {
+    schedulePreview();
+  }
 }
 
 function initializeEditor() {
@@ -381,8 +383,8 @@ function setViewMode(mode) {
   state = patchState(state, { viewMode: mode });
   editor?.setMode(mode);
   refreshModeChrome();
-  if (mode === 'split') renderPreviewNow();
-  editor?.focus();
+  if (mode === 'instant' || mode === 'split') renderPreviewNow();
+  if (mode !== 'instant') editor?.focus();
   return true;
 }
 

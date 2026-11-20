@@ -104,4 +104,32 @@ describe('renderer application interactions', () => {
       expect(window.inkstone.system.setWindowTheme).toHaveBeenCalledWith('dark');
     });
   });
+
+  it('uses the same rendered preview for single-pane instant mode', async () => {
+    await import('../../src/renderer/app.js');
+    await vi.waitFor(() => {
+      expect(window.inkstone.files.recent).toHaveBeenCalled();
+    });
+
+    document.querySelector('[data-action="open-document"]').click();
+    await vi.waitFor(() => {
+      expect(document.querySelector('#document-title')?.textContent).toBe('opened.md');
+    });
+
+    const editorPane = document.querySelector('#editor-pane');
+    const previewPane = document.querySelector('#preview-pane');
+    const previewContent = document.querySelector('#preview-content');
+
+    expect(previewPane.hidden).toBe(false);
+    expect(editorPane.hidden).toBe(true);
+    expect(previewContent.querySelector('h1')?.textContent).toBe('已打开文件');
+
+    document.querySelector('[data-mode="source"]').click();
+    expect(previewPane.hidden).toBe(true);
+    expect(editorPane.hidden).toBe(false);
+
+    document.querySelector('[data-mode="instant"]').click();
+    expect(previewPane.hidden).toBe(false);
+    expect(editorPane.hidden).toBe(true);
+  });
 });
