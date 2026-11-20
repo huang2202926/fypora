@@ -2,6 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isSafeExternalUrl, registerIpcHandlers } from './ipc.js';
+import { extractDocumentArgument } from './open-arguments.js';
 import { getTitleBarOverlay } from '../shared/window-theme.js';
 
 const currentDirectory = dirname(fileURLToPath(import.meta.url));
@@ -9,6 +10,28 @@ const currentDirectory = dirname(fileURLToPath(import.meta.url));
 let mainWindow = null;
 let documentDirty = false;
 let closeApproved = false;
+let pendingOpenPath = extractDocumentArgument(process.argv);
+
+function focusMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function takePendingOpenPath() {
+  const filePath = pendingOpenPath;
+  pendingOpenPath = null;
+  return filePath;
+}
+
+function openFromSecondInstance(argv) {
+  focusMainWindow();
+  const filePath = extractDocumentArgument(argv);
+  if (!filePath) return;
+  pendingOpenPath = filePath;
+  mainWindow?.webContents.send('file:open-from-shell', filePath);
+}
 
 function sendCommand(command) {
   mainWindow?.webContents.send('menu:command', command);
@@ -140,39 +163,50 @@ function createWindow() {
   mainWindow = window;
 }
 
-app.whenReady().then(() => {
-  registerIpcHandlers({
-    ipcMain,
-    app,
-    dialog,
-    shell,
-    getWindow: () => mainWindow,
-    setDocumentDirty: (dirty) => {
-      documentDirty = dirty;
-    },
-    setWindowTheme: (theme) => {
-      if (!mainWindow || mainWindow.isDestroyed()) return;
-      mainWindow.setTitleBarOverlay(getTitleBarOverlay(theme));
-      mainWindow.setBackgroundColor(getTitleBarOverlay(theme).color);
-    },
-    approveClose: (allow) => {
-      if (!allow) {
-        return;
+const hasSingleInstanceLock = app.requestSingleInstanceLock();
+
+if (!hasSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on('second-instance', (_event, argv) => {
+    openFromSecondInstance(argv);
+  });
+
+  app.whenReady().then(() => {
+    registerIpcHandlers({
+      ipcMain,
+      app,
+      dialog,
+      shell,
+      getWindow: () => mainWindow,
+      getPendingOpenPath: takePendingOpenPath,
+      setDocumentDirty: (dirty) => {
+        documentDirty = dirty;
+      },
+      setWindowTheme: (theme) => {
+        if (!mainWindow || mainWindow.isDestroyed()) return;
+        mainWindow.setTitleBarOverlay(getTitleBarOverlay(theme));
+        mainWindow.setBackgroundColor(getTitleBarOverlay(theme).color);
+      },
+      approveClose: (allow) => {
+        if (!allow) {
+          return;
+        }
+        closeApproved = true;
+        mainWindow?.close();
       }
-      closeApproved = true;
-      mainWindow?.close();
-    }
-  });
+    });
 
-  createWindow();
-  installApplicationMenu();
+    createWindow();
+    installApplicationMenu();
 
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      createWindow();
-    }
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) {
+        createWindow();
+      }
+    });
   });
-});
+}
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {

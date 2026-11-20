@@ -39,6 +39,17 @@
     "productName": "Inkstone",
     "artifactName": "Inkstone-${version}-${arch}.${ext}",
     "asar": true,
+    "fileAssociations": [
+      {
+        "ext": [
+          "md",
+          "markdown"
+        ],
+        "name": "Markdown Document",
+        "description": "Markdown Document",
+        "role": "Editor"
+      }
+    ],
     "directories": {
       "output": "dist",
       "buildResources": "build"

@@ -1410,6 +1410,10 @@ async function initialize() {
 
   await Promise.all([loadRecentDocuments(), initializeRecovery()]);
   notifyDirtyState(true);
+  const pendingOpenPath = await desktop.system.takePendingOpen();
+  if (pendingOpenPath) {
+    await openDocumentAtPath(pendingOpenPath);
+  }
   externalTimer = window.setInterval(() => {
     void checkExternalChanges();
   }, 3000);
