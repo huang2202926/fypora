@@ -36,6 +36,7 @@ contextBridge.exposeInMainWorld('inkstone', {
   },
   system: {
     setDirty: (dirty) => ipcRenderer.send('document:set-dirty', Boolean(dirty)),
+    setWindowTheme: (theme) => ipcRenderer.send('window:set-theme', theme),
     resolveClose: (allow) => ipcRenderer.send('window:resolve-close', Boolean(allow)),
     openExternal: (url) => ipcRenderer.invoke('system:open-external', url)
   },

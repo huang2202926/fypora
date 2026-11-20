@@ -2,6 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isSafeExternalUrl, registerIpcHandlers } from './ipc.js';
+import { getTitleBarOverlay } from '../shared/window-theme.js';
 
 const currentDirectory = dirname(fileURLToPath(import.meta.url));
 
@@ -93,11 +94,7 @@ function createWindow() {
     backgroundColor: '#f7f2e8',
     title: 'Inkstone',
     titleBarStyle: 'hidden',
-    titleBarOverlay: {
-      color: '#f7f2e8',
-      symbolColor: '#443f39',
-      height: 44
-    },
+    titleBarOverlay: getTitleBarOverlay('light'),
     webPreferences: {
       preload: join(currentDirectory, '../preload/index.js'),
       contextIsolation: true,
@@ -152,6 +149,11 @@ app.whenReady().then(() => {
     getWindow: () => mainWindow,
     setDocumentDirty: (dirty) => {
       documentDirty = dirty;
+    },
+    setWindowTheme: (theme) => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      mainWindow.setTitleBarOverlay(getTitleBarOverlay(theme));
+      mainWindow.setBackgroundColor(getTitleBarOverlay(theme).color);
     },
     approveClose: (allow) => {
       if (!allow) {

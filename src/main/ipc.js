@@ -24,6 +24,7 @@ export function registerIpcHandlers({
   shell,
   getWindow,
   setDocumentDirty,
+  setWindowTheme,
   approveClose
 }) {
   const userDataPath = app.getPath('userData');
@@ -106,6 +107,7 @@ export function registerIpcHandlers({
   });
 
   on('document:set-dirty', (dirty) => setDocumentDirty(Boolean(dirty)));
+  on('window:set-theme', (theme) => setWindowTheme(theme));
   on('window:resolve-close', (allow) => approveClose(Boolean(allow)));
 
   return {

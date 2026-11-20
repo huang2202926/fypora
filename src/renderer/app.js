@@ -395,6 +395,7 @@ function applyTheme(theme) {
     // Theme persistence is optional when storage is unavailable.
   }
   refreshModeChrome();
+  desktop?.system?.setWindowTheme?.(nextTheme);
 }
 
 function toggleTheme() {
@@ -1389,6 +1390,7 @@ async function initialize() {
     savedTheme = 'light';
   }
   state = patchState(state, { theme: savedTheme });
+  desktop?.system?.setWindowTheme?.(savedTheme);
   try {
     splitRatio = Number(localStorage.getItem('inkstone-split-ratio')) || 52;
   } catch {

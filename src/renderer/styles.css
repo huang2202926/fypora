@@ -218,6 +218,12 @@ dialog,
   align-items: center;
 }
 
+.app-header button,
+.app-header input,
+.header-actions {
+  -webkit-app-region: no-drag;
+}
+
 .header-leading {
   gap: 10px;
 }
