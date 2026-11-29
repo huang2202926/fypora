@@ -1,4 +1,5 @@
 import { openSearchPanel } from '@codemirror/search';
+import { EditorView } from '@codemirror/view';
 import {
   insertLink,
   jumpToLine,
@@ -10,6 +11,7 @@ import { createEditor } from './editor.js';
 import { extractHeadings, resolveHeadingAtLine } from './outline.js';
 import { renderMarkdown } from './preview.js';
 import { createRecoveryCoordinator } from './recovery-coordinator.js';
+import brandMarkUrl from './assets/fucktypora-mark.png';
 import {
   addWarning,
   countCharacters,
@@ -60,7 +62,8 @@ root.innerHTML = `
     <header class="app-header" id="app-header">
       <div class="header-leading">
         ${iconButton('toggle-sidebar', 'panel', '显示或隐藏侧栏', 'aria-controls="sidebar" aria-expanded="true"')}
-        <div class="brand-mark" aria-hidden="true">墨</div>
+        <div class="brand-mark" aria-hidden="true"><img src="${brandMarkUrl}" alt="" /></div>
+        <span class="brand-name" id="app-name">FuckTypora</span>
         <div class="document-heading">
           <span id="document-title">未命名</span>
           <span class="dirty-indicator" id="dirty-indicator" title="有未保存的更改" aria-label="有未保存的更改" hidden>•</span>
@@ -80,26 +83,52 @@ root.innerHTML = `
     </header>
 
     <aside class="sidebar" id="sidebar" aria-label="文档导航">
-      <div class="sidebar-primary-actions">
-        <button class="wide-button" type="button" data-action="new-document">${icon('plus')}新建文档</button>
-        <button class="wide-button secondary" type="button" data-action="open-document">${icon('folder')}打开文件</button>
+      <div class="sidebar-tabs" role="tablist" aria-label="侧栏面板">
+        <button class="sidebar-tab" type="button" role="tab" id="sidebar-tab-files"
+          data-sidebar-tab="files" aria-controls="sidebar-panel-files" aria-selected="true">文件</button>
+        <button class="sidebar-tab" type="button" role="tab" id="sidebar-tab-outline"
+          data-sidebar-tab="outline" aria-controls="sidebar-panel-outline"
+          aria-selected="false" tabindex="-1">大纲</button>
       </div>
-      <section class="sidebar-section" aria-labelledby="outline-heading">
-        <div class="section-heading-row">
-          <h2 id="outline-heading">文档大纲</h2>
-          <span id="outline-count">0</span>
+      <div class="sidebar-panel" id="sidebar-panel-files" role="tabpanel"
+        data-sidebar-panel="files" aria-labelledby="sidebar-tab-files">
+        <div class="sidebar-primary-actions">
+          <button class="wide-button" type="button" data-action="new-document">${icon('plus')}新建文档</button>
+          <button class="wide-button secondary" type="button" data-action="open-document">${icon('folder')}打开文件</button>
         </div>
-        <nav aria-label="文档标题导航">
-          <ol class="outline-list" id="outline-list"></ol>
-        </nav>
-      </section>
-      <section class="sidebar-section recent-section" aria-labelledby="recent-heading">
-        <div class="section-heading-row">
-          <h2 id="recent-heading">最近文档</h2>
-        </div>
-        <div class="recent-list" id="recent-list"></div>
-      </section>
+        <section class="sidebar-section recent-section" aria-labelledby="recent-heading">
+          <div class="section-heading-row">
+            <h2 id="recent-heading">最近文档</h2>
+          </div>
+          <div class="recent-list" id="recent-list"></div>
+        </section>
+      </div>
+      <div class="sidebar-panel" id="sidebar-panel-outline" role="tabpanel"
+        data-sidebar-panel="outline" aria-labelledby="sidebar-tab-outline" hidden>
+        <section class="sidebar-section" aria-labelledby="outline-heading">
+          <div class="section-heading-row">
+            <h2 id="outline-heading">文档大纲</h2>
+            <span id="outline-count">0</span>
+          </div>
+          <nav aria-label="文档标题导航">
+            <ol class="outline-list" id="outline-list"></ol>
+          </nav>
+        </section>
+      </div>
     </aside>
+
+    <div
+      class="sidebar-divider"
+      id="sidebar-divider"
+      role="separator"
+      aria-label="调整侧栏宽度"
+      aria-controls="sidebar"
+      aria-orientation="vertical"
+      aria-valuemin="180"
+      aria-valuemax="640"
+      aria-valuenow="248"
+      tabindex="0"
+    ></div>
 
     <main class="main-workspace" id="main-workspace">
       <div class="banner-stack" id="banner-stack" aria-live="polite"></div>
@@ -172,6 +201,10 @@ root.innerHTML = `
 const elements = {
   frame: document.querySelector('#app-frame'),
   sidebar: document.querySelector('#sidebar'),
+  sidebarDivider: document.querySelector('#sidebar-divider'),
+  sidebarTabList: document.querySelector('.sidebar-tabs'),
+  sidebarTabs: [...document.querySelectorAll('.sidebar-tab[data-sidebar-tab]')],
+  sidebarPanels: [...document.querySelectorAll('.sidebar-panel[data-sidebar-panel]')],
   title: document.querySelector('#document-title'),
   dirty: document.querySelector('#dirty-indicator'),
   modeButtons: [...document.querySelectorAll('.mode-switcher button[data-mode]')],
@@ -202,7 +235,7 @@ const elements = {
   dropOverlay: document.querySelector('#drop-overlay')
 };
 
-const desktop = window.inkstone;
+const desktop = window.fucktypora;
 let state = createInitialState();
 let editor = null;
 let applyingEditorValue = false;
@@ -213,6 +246,11 @@ let recentEntries = [];
 let recoveryTimer = null;
 let outlineTimer = null;
 let previewTimer = null;
+let editorScrollFrame = null;
+let previewScrollFrame = null;
+let programmedEditorScroll = -1;
+let programmedPreviewScroll = -1;
+const scrollFrameFallbackMs = 24;
 let externalTimer = null;
 let externalCheckBusy = false;
 let externalDiskDocument = null;
@@ -221,6 +259,9 @@ let decisionInvoker = null;
 let responsiveSidebarAutoCollapsed = false;
 let focusSidebarSnapshot = null;
 let splitRatio = 52;
+let sidebarWidth = 248;
+const SIDEBAR_MIN_WIDTH = 180;
+const SIDEBAR_MAX_WIDTH = 640;
 const narrowLayoutQuery = window.matchMedia('(max-width: 980px)');
 const recoveryCoordinator = createRecoveryCoordinator();
 
@@ -275,7 +316,7 @@ function refreshDocumentChrome() {
   elements.title.textContent = state.title || '未命名';
   elements.dirty.hidden = !state.dirty;
   elements.saveState.textContent = state.dirty ? '未保存' : '已保存';
-  document.title = `${getDocumentLabel(state.title, state.dirty)} - Inkstone`;
+  document.title = `${getDocumentLabel(state.title, state.dirty)} - FuckTypora`;
   elements.characterCount.textContent = `${countCharacters(state.content)} 字符`;
   elements.wordCount.textContent = `${countWords(state.content)} 字词`;
   notifyDirtyState();
@@ -296,6 +337,7 @@ function refreshModeChrome() {
   const sidebarToggle = document.querySelector('[data-action="toggle-sidebar"]');
   sidebarToggle?.setAttribute('aria-expanded', String(state.sidebarOpen));
   elements.sidebar.setAttribute('aria-hidden', String(!state.sidebarOpen));
+  refreshSidebarTabs();
 
   const focusButton = document.querySelector('[data-action="toggle-focus"]');
   focusButton?.setAttribute('aria-pressed', String(state.focused));
@@ -313,8 +355,10 @@ function refreshModeChrome() {
     themeButton.innerHTML = icon(state.theme === 'dark' ? 'sun' : 'moon');
   }
 
-  elements.previewPane.hidden = !['instant', 'split'].includes(state.viewMode);
-  elements.editorPane.hidden = state.viewMode === 'instant';
+  elements.previewPane.hidden = state.viewMode !== 'split';
+  elements.editorPane.hidden = false;
+  elements.sidebarDivider.hidden =
+    !state.sidebarOpen || state.focused || narrowLayoutQuery.matches;
   elements.splitDivider.hidden =
     state.viewMode !== 'split' || narrowLayoutQuery.matches;
   applySplitRatio(splitRatio);
@@ -345,9 +389,7 @@ function afterContentChange() {
   refreshDocumentChrome();
   scheduleOutline();
   scheduleRecovery();
-  if (state.viewMode === 'instant' || state.viewMode === 'split') {
-    schedulePreview();
-  }
+  if (state.viewMode === 'split') schedulePreview();
 }
 
 function initializeEditor() {
@@ -366,7 +408,7 @@ function initializeEditor() {
       updateActiveOutline(line.number);
       if (state.typewriter) {
         editor.view.dispatch({
-          effects: editor.view.constructor.scrollIntoView(selection.head, { y: 'center' })
+          effects: EditorView.scrollIntoView(selection.head, { y: 'center' })
         });
       }
     },
@@ -376,6 +418,9 @@ function initializeEditor() {
   });
   editor.view.contentDOM.setAttribute('aria-label', 'Markdown 编辑器');
   editor.view.contentDOM.setAttribute('aria-multiline', 'true');
+  editor.view.scrollDOM.addEventListener('scroll', handleEditorScroll, {
+    passive: true
+  });
 }
 
 function setViewMode(mode) {
@@ -383,8 +428,12 @@ function setViewMode(mode) {
   state = patchState(state, { viewMode: mode });
   editor?.setMode(mode);
   refreshModeChrome();
-  if (mode === 'instant' || mode === 'split') renderPreviewNow();
-  if (mode !== 'instant') editor?.focus();
+  resetScrollSync();
+  if (mode === 'split') {
+    renderPreviewNow();
+    syncPreviewFromEditor();
+  }
+  editor?.focus();
   return true;
 }
 
@@ -392,7 +441,7 @@ function applyTheme(theme) {
   const nextTheme = theme === 'dark' ? 'dark' : 'light';
   state = patchState(state, { theme: nextTheme });
   try {
-    localStorage.setItem('inkstone-theme', nextTheme);
+    localStorage.setItem('fucktypora-theme', nextTheme);
   } catch {
     // Theme persistence is optional when storage is unavailable.
   }
@@ -435,6 +484,128 @@ function toggleSidebar() {
   return true;
 }
 
+function refreshSidebarTabs() {
+  for (const tab of elements.sidebarTabs) {
+    const selected = tab.dataset.sidebarTab === state.sidebarTab;
+    tab.setAttribute('aria-selected', String(selected));
+    tab.tabIndex = selected ? 0 : -1;
+  }
+  for (const panel of elements.sidebarPanels) {
+    panel.hidden = panel.dataset.sidebarPanel !== state.sidebarTab;
+  }
+}
+
+// The outline is only visible in its own tab, so reveal the current section
+// when the tab is opened instead of leaving the list scrolled to the top.
+function revealActiveOutlineItem() {
+  const active = elements.outline.querySelector('.outline-item.is-active');
+  if (active && typeof active.scrollIntoView === 'function') {
+    active.scrollIntoView({ block: 'nearest' });
+  }
+}
+
+function setSidebarTab(tab) {
+  const next = tab === 'outline' ? 'outline' : 'files';
+  if (state.sidebarTab === next) {
+    return false;
+  }
+  state = patchState(state, { sidebarTab: next });
+  refreshSidebarTabs();
+  try {
+    localStorage.setItem('fucktypora-sidebar-tab', next);
+  } catch {
+    // Tab persistence is optional when storage is unavailable.
+  }
+  if (next === 'outline') {
+    revealActiveOutlineItem();
+  }
+  return true;
+}
+
+function sidebarWidthBounds() {
+  const frameWidth =
+    elements.frame.getBoundingClientRect().width ||
+    window.innerWidth ||
+    1280;
+  return {
+    min: SIDEBAR_MIN_WIDTH,
+    max: Math.max(
+      SIDEBAR_MIN_WIDTH,
+      Math.min(SIDEBAR_MAX_WIDTH, Math.floor(frameWidth - 360))
+    )
+  };
+}
+
+function applySidebarWidth(value) {
+  const bounds = sidebarWidthBounds();
+  sidebarWidth = Math.min(
+    bounds.max,
+    Math.max(bounds.min, Math.round(Number(value) || 248))
+  );
+  elements.frame.style.setProperty('--sidebar-width', `${sidebarWidth}px`);
+  elements.sidebarDivider.setAttribute('aria-valuemin', String(bounds.min));
+  elements.sidebarDivider.setAttribute('aria-valuemax', String(bounds.max));
+  elements.sidebarDivider.setAttribute('aria-valuenow', String(sidebarWidth));
+}
+
+function setSidebarWidth(value, persist = true) {
+  applySidebarWidth(value);
+  if (persist) {
+    try {
+      localStorage.setItem('fucktypora-sidebar-width', String(sidebarWidth));
+    } catch {
+      // Sidebar width persistence is optional.
+    }
+  }
+}
+
+function bindSidebarDivider() {
+  let dragging = false;
+
+  const updateFromPointer = (event) => {
+    const bounds = elements.frame.getBoundingClientRect();
+    if (!bounds.width) return;
+    setSidebarWidth(event.clientX - bounds.left, false);
+  };
+
+  const finishDrag = (event) => {
+    if (!dragging) return;
+    dragging = false;
+    elements.frame.classList.remove('is-resizing-sidebar');
+    document.body.classList.remove('is-resizing-sidebar');
+    elements.sidebarDivider.releasePointerCapture?.(event.pointerId);
+    setSidebarWidth(sidebarWidth);
+  };
+
+  elements.sidebarDivider.addEventListener('pointerdown', (event) => {
+    if (elements.sidebarDivider.hidden) return;
+    event.preventDefault();
+    dragging = true;
+    elements.frame.classList.add('is-resizing-sidebar');
+    document.body.classList.add('is-resizing-sidebar');
+    elements.sidebarDivider.setPointerCapture?.(event.pointerId);
+    updateFromPointer(event);
+  });
+  elements.sidebarDivider.addEventListener('pointermove', (event) => {
+    if (dragging) updateFromPointer(event);
+  });
+  elements.sidebarDivider.addEventListener('pointerup', finishDrag);
+  elements.sidebarDivider.addEventListener('pointercancel', finishDrag);
+  elements.sidebarDivider.addEventListener('keydown', (event) => {
+    const { min, max } = sidebarWidthBounds();
+    const step = event.shiftKey ? 24 : 8;
+    const changes = {
+      ArrowLeft: sidebarWidth - step,
+      ArrowRight: sidebarWidth + step,
+      Home: min,
+      End: max
+    };
+    if (!(event.key in changes)) return;
+    event.preventDefault();
+    setSidebarWidth(changes[event.key]);
+  });
+}
+
 function applySplitRatio(value) {
   splitRatio = Math.min(70, Math.max(30, Number(value) || 52));
   elements.workspaceGrid.style.setProperty('--split-ratio', `${splitRatio}%`);
@@ -445,7 +616,7 @@ function setSplitRatio(value, persist = true) {
   applySplitRatio(value);
   if (persist) {
     try {
-      localStorage.setItem('inkstone-split-ratio', String(splitRatio));
+      localStorage.setItem('fucktypora-split-ratio', String(splitRatio));
     } catch {
       // Window layout persistence is optional.
     }
@@ -536,6 +707,278 @@ function scheduleOutline() {
   outlineTimer = window.setTimeout(refreshOutlineNow, 120);
 }
 
+function clamp(value, min, max) {
+  return Math.min(Math.max(value, min), max);
+}
+
+// rAF stalls completely while the window is hidden, minimized or fully
+// occluded, so scroll sync races it against a short timer: whoever fires
+// first runs the callback, exactly once, and the handle stays cancellable.
+function requestScrollFrame(callback) {
+  let settled = false;
+  let frameId = null;
+  let timerId = null;
+
+  const clearSources = () => {
+    if (frameId !== null && typeof window.cancelAnimationFrame === 'function') {
+      window.cancelAnimationFrame(frameId);
+    }
+    if (timerId !== null) {
+      window.clearTimeout(timerId);
+    }
+    frameId = null;
+    timerId = null;
+  };
+
+  const run = () => {
+    if (settled) return;
+    settled = true;
+    clearSources();
+    callback();
+  };
+
+  if (typeof window.requestAnimationFrame === 'function') {
+    frameId = window.requestAnimationFrame(run);
+  }
+  timerId = window.setTimeout(run, scrollFrameFallbackMs);
+
+  return {
+    cancel() {
+      settled = true;
+      clearSources();
+    }
+  };
+}
+
+function assignEditorScrollTop(value) {
+  const scroller = editor.view.scrollDOM;
+  const max = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+  const next = clamp(Math.max(0, value), 0, max);
+  // Skip when the scroller already sits here: no scroll event follows, so an
+  // echo marker would stay armed and swallow the next real user scroll.
+  if (Math.abs(scroller.scrollTop - next) < 0.6) return;
+  programmedEditorScroll = next;
+  scroller.scrollTop = next;
+}
+
+function assignPreviewScrollTop(value) {
+  const pane = elements.previewPane;
+  const max = Math.max(0, pane.scrollHeight - pane.clientHeight);
+  const next = clamp(Math.max(0, value), 0, max);
+  if (Math.abs(pane.scrollTop - next) < 0.6) return;
+  programmedPreviewScroll = next;
+  pane.scrollTop = next;
+}
+
+// Pending frames and echo guards describe a layout that is about to be torn
+// down, so a mode change drops them instead of letting a late callback act on
+// stale scroll positions.
+function resetScrollSync() {
+  editorScrollFrame?.cancel();
+  previewScrollFrame?.cancel();
+  editorScrollFrame = null;
+  previewScrollFrame = null;
+  programmedEditorScroll = -1;
+  programmedPreviewScroll = -1;
+}
+
+function editorPaddingTop() {
+  if (!editor) return 0;
+  return (
+    Number.parseFloat(
+      window.getComputedStyle(editor.view.scrollDOM).paddingTop
+    ) || 0
+  );
+}
+
+function topLineInEditor() {
+  if (!editor) return null;
+  const view = editor.view;
+  const padding = editorPaddingTop();
+  const height = Math.max(
+    0,
+    view.scrollDOM.scrollTop - padding
+  );
+  const block = view.lineBlockAtHeight(height);
+  const line = view.state.doc.lineAt(block.from);
+  return {
+    line: line.number,
+    fraction:
+      block.height > 0
+        ? clamp((height - block.top) / block.height, 0, 1)
+        : 0
+  };
+}
+
+function previewBlocks() {
+  return [...elements.preview.children].filter(
+    (node) => node.nodeType === 1 && node.dataset.line
+  );
+}
+
+// A rendered block owns the source lines from its own start up to the next
+// block's start, which lets one long paragraph scroll-sync line by line.
+function blockSpan(blocks, index, lastLine) {
+  const start = Number(blocks[index].dataset.line);
+  const end =
+    index + 1 < blocks.length
+      ? Number(blocks[index + 1].dataset.line)
+      : lastLine + 1;
+  return { start, span: Math.max(1, end - start) };
+}
+
+function lastBlockBefore(blocks, line) {
+  let low = 0;
+  let high = blocks.length - 1;
+  let found = 0;
+
+  while (low <= high) {
+    const middle = (low + high) >> 1;
+    if (Number(blocks[middle].dataset.line) <= line) {
+      found = middle;
+      low = middle + 1;
+    } else {
+      high = middle - 1;
+    }
+  }
+  return found;
+}
+
+function firstBlockInViewport(blocks, paneTop) {
+  let low = 0;
+  let high = blocks.length - 1;
+  let found = blocks.length - 1;
+
+  while (low <= high) {
+    const middle = (low + high) >> 1;
+    if (blocks[middle].getBoundingClientRect().bottom > paneTop + 0.5) {
+      found = middle;
+      high = middle - 1;
+    } else {
+      low = middle + 1;
+    }
+  }
+  return found;
+}
+
+function topBlockInPreview() {
+  const blocks = previewBlocks();
+  if (!blocks.length || !editor) return null;
+
+  const pane = elements.previewPane;
+  const paneTop = pane.getBoundingClientRect().top;
+  const index = firstBlockInViewport(blocks, paneTop);
+  const block = blocks[index];
+  const rect = block.getBoundingClientRect();
+  const lastLine = editor.view.state.doc.lines;
+  const { start, span } = blockSpan(blocks, index, lastLine);
+  const ratio = rect.height > 0 ? clamp((paneTop - rect.top) / rect.height, 0, 1) : 0;
+  const position = start + ratio * span;
+
+  return {
+    line: Math.min(Math.floor(position), lastLine),
+    fraction: position - Math.floor(position)
+  };
+}
+
+function syncPreviewFromEditor() {
+  if (state.viewMode !== 'split' || !editor) return;
+
+  const pane = elements.previewPane;
+  const blocks = previewBlocks();
+  if (!blocks.length) return;
+
+  const editorScroller = editor.view.scrollDOM;
+  const editorMax = editorScroller.scrollHeight - editorScroller.clientHeight;
+  const previewMax = pane.scrollHeight - pane.clientHeight;
+
+  if (editorMax > 0 && editorScroller.scrollTop >= editorMax - 1) {
+    assignPreviewScrollTop(previewMax);
+    return;
+  }
+  if (editorScroller.scrollTop <= editorPaddingTop() + 1) {
+    assignPreviewScrollTop(0);
+    return;
+  }
+
+  const position = topLineInEditor();
+  if (!position) return;
+
+  const index = lastBlockBefore(blocks, position.line);
+  const { start, span } = blockSpan(blocks, index, editor.view.state.doc.lines);
+  const block = blocks[index];
+  const rect = block.getBoundingClientRect();
+  const paneRect = pane.getBoundingClientRect();
+  const within = clamp(position.line - start + position.fraction, 0, span);
+
+  assignPreviewScrollTop(
+    pane.scrollTop +
+      (rect.top - paneRect.top) +
+      rect.height * (within / span)
+  );
+}
+
+function syncEditorFromPreview() {
+  if (state.viewMode !== 'split' || !editor) return;
+
+  const pane = elements.previewPane;
+  const blocks = previewBlocks();
+  if (!blocks.length) return;
+
+  const previewMax = pane.scrollHeight - pane.clientHeight;
+  if (previewMax > 0 && pane.scrollTop >= previewMax - 1) {
+    const scroller = editor.view.scrollDOM;
+    assignEditorScrollTop(scroller.scrollHeight - scroller.clientHeight);
+    return;
+  }
+
+  const contentPaddingTop =
+    Number.parseFloat(window.getComputedStyle(elements.preview).paddingTop) || 0;
+  if (pane.scrollTop <= contentPaddingTop + 1) {
+    assignEditorScrollTop(0);
+    return;
+  }
+
+  const position = topBlockInPreview();
+  if (!position) return;
+
+  const view = editor.view;
+  const line = view.state.doc.line(clamp(position.line, 1, view.state.doc.lines));
+  const block = view.lineBlockAt(line.from);
+  assignEditorScrollTop(
+    editorPaddingTop() + block.top + block.height * position.fraction
+  );
+}
+
+function handleEditorScroll() {
+  if (state.viewMode !== 'split' || !editor) return;
+  const scrollTop = editor.view.scrollDOM.scrollTop;
+  const echo = Math.abs(scrollTop - programmedEditorScroll) < 0.6;
+  // The guard means "the position we last wrote". It is consumed by the first
+  // event that matches it, so a frame delayed by a hidden window can never
+  // swallow the next real user scroll.
+  programmedEditorScroll = -1;
+  if (echo) return;
+  if (editorScrollFrame !== null) return;
+  editorScrollFrame = requestScrollFrame(() => {
+    editorScrollFrame = null;
+    syncPreviewFromEditor();
+  });
+}
+
+function handlePreviewScroll() {
+  if (state.viewMode !== 'split' || !editor) return;
+  const scrollTop = elements.previewPane.scrollTop;
+  const echo = Math.abs(scrollTop - programmedPreviewScroll) < 0.6;
+  programmedPreviewScroll = -1;
+  if (echo) return;
+  if (previewScrollFrame !== null) return;
+  previewScrollFrame = requestScrollFrame(() => {
+    previewScrollFrame = null;
+    syncEditorFromPreview();
+  });
+}
+
 async function hydratePreviewImages() {
   if (!elements.preview || !desktop?.files?.resolveImage) return;
   const images = [...elements.preview.querySelectorAll('img[src]')];
@@ -560,13 +1003,11 @@ async function hydratePreviewImages() {
 }
 
 function renderPreviewNow() {
-  const source = state.content;
-  const html = renderMarkdown(source, {
-    resolveImageSrc: (value) => value
-  });
+  const html = renderMarkdown(state.content, { lineAnchors: true });
 
-  if (source.trim() && !html.trim()) {
-    elements.preview.innerHTML = '<p class="preview-empty">预览生成失败，请切换到源码模式检查内容。</p>';
+  if (state.content.trim() && !html.trim()) {
+    elements.preview.innerHTML =
+      '<p class="preview-empty">预览生成失败，请切换到源码模式检查内容。</p>';
     reportError('预览生成失败，请检查文档内容', new Error('Empty sanitized output'));
     return;
   }
@@ -574,6 +1015,7 @@ function renderPreviewNow() {
   elements.preview.innerHTML =
     html || '<p class="preview-empty">开始写作后，预览会显示在这里。</p>';
   void hydratePreviewImages();
+  if (state.viewMode === 'split') syncPreviewFromEditor();
 }
 
 function schedulePreview() {
@@ -1111,8 +1553,14 @@ const commandDefinitions = [
   { id: 'italic', label: '斜体', hint: 'Ctrl+I', run: () => wrapSelection(editor?.view, '*', '斜体') },
   { id: 'link', label: '插入链接', hint: 'Ctrl+K', run: () => insertLink(editor?.view) },
   { id: 'task', label: '切换任务列表', hint: '命令面板', run: () => toggleTaskAtCursor(editor?.view) },
-  { id: 'find', label: '在当前文档中查找', hint: 'Ctrl+F', run: () => editor && openSearchPanel(editor.view) }
+  { id: 'find', label: '在当前文档中查找', hint: 'Ctrl+F', run: () => editor && openSearchPanel(editor.view) },
+  { id: 'show-about', label: '关于 FuckTypora', hint: '命令面板', run: showAbout }
 ];
+
+function showAbout() {
+  void desktop?.system?.about?.();
+  return true;
+}
 
 const commandById = new Map(commandDefinitions.map((command) => [command.id, command]));
 
@@ -1200,7 +1648,31 @@ function handleKeyboard(event) {
 }
 
 function bindEvents() {
+  bindSidebarDivider();
   bindSplitDivider();
+  elements.sidebarTabList?.addEventListener('keydown', (event) => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') {
+      return;
+    }
+    event.preventDefault();
+    const next = state.sidebarTab === 'files' ? 'outline' : 'files';
+    setSidebarTab(next);
+    document.getElementById(`sidebar-tab-${next}`)?.focus();
+  });
+
+  elements.previewPane.addEventListener('scroll', handlePreviewScroll, {
+    passive: true
+  });
+  elements.preview.addEventListener('click', async (event) => {
+    const anchor = event.target.closest('a[href]');
+    if (!anchor) return;
+    event.preventDefault();
+    try {
+      await desktop.system.openExternal(anchor.href);
+    } catch (error) {
+      reportError('无法打开外部链接', error);
+    }
+  });
 
   root.addEventListener('click', async (event) => {
     const decision = event.target.closest('[data-decision]');
@@ -1242,13 +1714,26 @@ function bindEvents() {
 
     const outlineButton = event.target.closest('[data-line]');
     if (outlineButton && editor) {
-      jumpToLine(editor.view, Number(outlineButton.dataset.line));
+      const line = Number(outlineButton.dataset.line);
+      jumpToLine(editor.view, line);
+      updateActiveOutline(line);
+      if (state.viewMode === 'split') {
+        requestScrollFrame(() => {
+          requestScrollFrame(syncPreviewFromEditor);
+        });
+      }
       return;
     }
 
     const modeButton = event.target.closest('.mode-switcher button[data-mode]');
     if (modeButton) {
       setViewMode(modeButton.dataset.mode);
+      return;
+    }
+
+    const sidebarTabButton = event.target.closest('[data-sidebar-tab]');
+    if (sidebarTabButton) {
+      setSidebarTab(sidebarTabButton.dataset.sidebarTab);
       return;
     }
 
@@ -1299,17 +1784,6 @@ function bindEvents() {
       }
       default:
         break;
-    }
-  });
-
-  elements.preview.addEventListener('click', async (event) => {
-    const anchor = event.target.closest('a[href]');
-    if (!anchor) return;
-    event.preventDefault();
-    try {
-      await desktop.system.openExternal(anchor.href);
-    } catch (error) {
-      reportError('无法打开外部链接', error);
     }
   });
 
@@ -1389,18 +1863,32 @@ function bindEvents() {
 async function initialize() {
   let savedTheme = 'light';
   try {
-    savedTheme = localStorage.getItem('inkstone-theme') === 'dark' ? 'dark' : 'light';
+    savedTheme = localStorage.getItem('fucktypora-theme') === 'dark' ? 'dark' : 'light';
   } catch {
     savedTheme = 'light';
   }
   state = patchState(state, { theme: savedTheme });
   desktop?.system?.setWindowTheme?.(savedTheme);
   try {
-    splitRatio = Number(localStorage.getItem('inkstone-split-ratio')) || 52;
+    splitRatio = Number(localStorage.getItem('fucktypora-split-ratio')) || 52;
   } catch {
     splitRatio = 52;
   }
   applySplitRatio(splitRatio);
+  try {
+    sidebarWidth = Number(localStorage.getItem('fucktypora-sidebar-width')) || 248;
+  } catch {
+    sidebarWidth = 248;
+  }
+  applySidebarWidth(sidebarWidth);
+  try {
+    const savedTab = localStorage.getItem('fucktypora-sidebar-tab');
+    if (savedTab === 'outline' || savedTab === 'files') {
+      state = patchState(state, { sidebarTab: savedTab });
+    }
+  } catch {
+    // Storage failures keep the default files tab.
+  }
 
   syncResponsiveSidebar();
   narrowLayoutQuery.addEventListener('change', syncResponsiveSidebar);

@@ -49,17 +49,18 @@ function contrastRatio(foreground, background) {
 describe('dark theme readability', () => {
   const css = readFileSync('src/renderer/styles.css', 'utf8');
   const dark = extractThemeBlock(css, '.app-frame[data-theme="dark"]');
+  const light = extractThemeBlock(css, ':root');
 
   it('remaps editor aliases that are inherited from the light root theme', () => {
     expect({
-      text: readAlias(dark, 'inkstone-text'),
-      muted: readAlias(dark, 'inkstone-muted'),
-      accent: readAlias(dark, 'inkstone-accent'),
-      selection: readAlias(dark, 'inkstone-selection'),
-      border: readAlias(dark, 'inkstone-border'),
-      marker: readAlias(dark, 'inkstone-editor-marker'),
-      inlineCode: readAlias(dark, 'inkstone-inline-code-bg'),
-      code: readAlias(dark, 'inkstone-code-bg')
+      text: readAlias(dark, 'fucktypora-text'),
+      muted: readAlias(dark, 'fucktypora-muted'),
+      accent: readAlias(dark, 'fucktypora-accent'),
+      selection: readAlias(dark, 'fucktypora-selection'),
+      border: readAlias(dark, 'fucktypora-border'),
+      marker: readAlias(dark, 'fucktypora-editor-marker'),
+      inlineCode: readAlias(dark, 'fucktypora-inline-code-bg'),
+      code: readAlias(dark, 'fucktypora-code-bg')
     }).toEqual({
       text: 'text',
       muted: 'muted',
@@ -82,5 +83,17 @@ describe('dark theme readability', () => {
     expect(
       contrastRatio(readColor(dark, foreground), readColor(dark, background))
     ).toBeGreaterThanOrEqual(minimum);
+  });
+
+  // The instant preview's table theme reads these three tokens, so both palettes
+  // have to define them or dark mode falls back to the light rgba() defaults.
+  it.each([
+    'fucktypora-table-row',
+    'fucktypora-table-head',
+    'fucktypora-table-edit-bg'
+  ])('%s is defined in both palettes', (token) => {
+    const declaration = new RegExp(`--${token}:\\s*[^;]+;`, 'u');
+    expect(light).toMatch(declaration);
+    expect(dark).toMatch(declaration);
   });
 });

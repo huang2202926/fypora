@@ -9,6 +9,7 @@ export const DEFAULT_STATE = Object.freeze({
   focused: false,
   typewriter: false,
   sidebarOpen: true,
+  sidebarTab: 'files',
   warnings: [],
   headings: [],
   status: '',

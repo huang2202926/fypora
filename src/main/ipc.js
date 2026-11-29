@@ -24,6 +24,7 @@ export function registerIpcHandlers({
   shell,
   getWindow,
   getPendingOpenPath,
+  showAboutDialog,
   setDocumentDirty,
   setWindowTheme,
   approveClose
@@ -105,6 +106,13 @@ export function registerIpcHandlers({
       throw new Error('Only HTTP and HTTPS links can be opened externally.');
     }
     await shell.openExternal(url);
+    return true;
+  });
+
+  handle('system:about', () => {
+    if (typeof showAboutDialog === 'function') {
+      showAboutDialog();
+    }
     return true;
   });
 

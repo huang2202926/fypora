@@ -6,7 +6,7 @@ function subscribe(channel, callback, transform = (...args) => args) {
   return () => ipcRenderer.removeListener(channel, listener);
 }
 
-contextBridge.exposeInMainWorld('inkstone', {
+contextBridge.exposeInMainWorld('fucktypora', {
   files: {
     open: () => ipcRenderer.invoke('file:open'),
     openPath: (path) => ipcRenderer.invoke('file:open-path', path),
@@ -39,7 +39,8 @@ contextBridge.exposeInMainWorld('inkstone', {
     setWindowTheme: (theme) => ipcRenderer.send('window:set-theme', theme),
     takePendingOpen: () => ipcRenderer.invoke('app:take-pending-open'),
     resolveClose: (allow) => ipcRenderer.send('window:resolve-close', Boolean(allow)),
-    openExternal: (url) => ipcRenderer.invoke('system:open-external', url)
+    openExternal: (url) => ipcRenderer.invoke('system:open-external', url),
+    about: () => ipcRenderer.invoke('system:about')
   },
   events: {
     onMenuCommand: (callback) =>

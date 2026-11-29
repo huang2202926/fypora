@@ -6,7 +6,7 @@ describe('open document arguments', () => {
   it('finds the requested Markdown file in packaged and development arguments', () => {
     expect(
       extractDocumentArgument([
-        'C:\\Apps\\Inkstone.exe',
+      'C:\\Apps\\FuckTypora.exe',
         'D:\\写作\\笔记.md'
       ])
     ).toBe('D:\\写作\\笔记.md');
@@ -23,7 +23,7 @@ describe('open document arguments', () => {
   it('ignores switches and unsupported files', () => {
     expect(
       extractDocumentArgument([
-        'Inkstone.exe',
+      'FuckTypora.exe',
         '--user-data-dir=C:\\temp',
         'photo.png',
         'notes.txt'
@@ -32,7 +32,7 @@ describe('open document arguments', () => {
   });
 
   it('returns null when no supported document was requested', () => {
-    expect(extractDocumentArgument(['Inkstone.exe'])).toBeNull();
-    expect(extractDocumentArgument(['Inkstone.exe', '--enable-logging'])).toBeNull();
+    expect(extractDocumentArgument(['FuckTypora.exe'])).toBeNull();
+    expect(extractDocumentArgument(['FuckTypora.exe', '--enable-logging'])).toBeNull();
   });
 });

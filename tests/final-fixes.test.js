@@ -34,7 +34,7 @@ afterEach(async () => {
 });
 
 async function temporaryDirectory() {
-  const directory = await mkdtemp(join(tmpdir(), 'inkstone-final-'));
+  const directory = await mkdtemp(join(tmpdir(), 'fucktypora-final-'));
   temporaryDirectories.push(directory);
   return directory;
 }
@@ -158,6 +158,15 @@ describe('final data-integrity fixes', () => {
     expect(
       shouldEnableInstantPreview({ lineCount: 10, length: 100, mode: 'instant' })
     ).toBe(true);
+  });
+
+  it('leaves the split editor as plain source', () => {
+    expect(
+      shouldEnableInstantPreview({ lineCount: 10, length: 100, mode: 'split' })
+    ).toBe(false);
+    expect(
+      shouldEnableInstantPreview({ lineCount: 10, length: 100, mode: 'source' })
+    ).toBe(false);
   });
 
   it('waits for a pending recovery write before clearing its id', async () => {

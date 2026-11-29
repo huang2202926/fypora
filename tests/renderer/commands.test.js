@@ -141,7 +141,7 @@ describe('editor controls', () => {
 
     expect(undo(editor.view)).toBe(true);
     expect(editor.getValue()).toBe('# 标题');
-    expect(parent.querySelector('.inkstone-mode-instant')).not.toBeNull();
+    expect(parent.querySelector('.fucktypora-mode-instant')).not.toBeNull();
     editor.destroy();
   });
 });
@@ -215,5 +215,62 @@ describe('instant Markdown preview', () => {
     expect(content.textContent).toContain('**重点**');
     expect(content.textContent).toContain('`代码`');
     expect(content.textContent).toContain('[链接](https://example.com)');
+  });
+
+  it('renders tables row by row and reveals only the edited row', () => {
+    const parent = document.createElement('div');
+    document.body.appendChild(parent);
+    const source = [
+      '| Name | Value |',
+      '| --- | --- |',
+      '| Alpha | 1 |',
+      '| Beta | 2 |',
+      '',
+      'After the table.'
+    ].join('\n');
+    const view = new EditorView({
+      state: EditorState.create({
+        doc: source,
+        selection: { anchor: source.length },
+        extensions: [
+          markdown(),
+          createInstantPreview({ getMode: () => 'instant' })
+        ]
+      }),
+      parent
+    });
+    views.push(view);
+
+    const content = parent.querySelector('.cm-content');
+    expect(parent.querySelectorAll('.cm-md-table-cell')).toHaveLength(6);
+    expect(parent.querySelector('.cm-md-table-header-cell')).not.toBeNull();
+    expect(parent.querySelector('.cm-md-table-separator')).not.toBeNull();
+    expect(content.textContent).toContain('Name');
+    expect(content.textContent).toContain('Alpha');
+    expect(content.textContent).not.toContain('| Name | Value |');
+    expect(content.textContent).not.toContain('---');
+    expect(view.state.doc.toString()).toBe(source);
+
+    view.dispatch({ selection: { anchor: source.indexOf('Alpha') } });
+
+    expect(content.textContent).toContain('| Alpha | 1 |');
+    expect(content.textContent).toContain('Name');
+    expect(parent.querySelectorAll('.cm-md-table-cell')).toHaveLength(4);
+    expect(parent.querySelector('.cm-md-table-source-row')).not.toBeNull();
+    expect(view.state.doc.toString()).toBe(source);
+
+    view.contentDOM.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'Escape',
+        code: 'Escape',
+        keyCode: 27,
+        bubbles: true,
+        cancelable: true
+      })
+    );
+
+    expect(parent.querySelectorAll('.cm-md-table-cell')).toHaveLength(6);
+    expect(parent.querySelector('.cm-md-table-source-row')).toBeNull();
+    expect(view.state.selection.main.head).toBeGreaterThan(source.indexOf('Beta'));
   });
 });

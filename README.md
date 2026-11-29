@@ -1,13 +1,18 @@
-# 墨屿 Inkstone
+# FuckTypora
 
-墨屿是一个本地优先的 Windows Markdown 编辑器，提供接近 Typora 的单栏专注写作体验，但拥有独立实现、界面、图标与主题。
+![FuckTypora 图标](build/icon.png)
+
+FuckTypora 是一个本地优先的 Windows Markdown 编辑器，提供接近 Typora 的单栏专注写作体验，但拥有独立实现、界面与主题。
 
 ## 功能
 
-- 即时渲染、源码和左右分栏三种写作视图。
+- 即时渲染、源码和左右分栏三种写作视图；即时模式可在排版后的正文中直接编辑。
+- 即时模式下表格按行编辑：当前行显示源码，其余行保持表格外观，按 `Esc` 恢复整表渲染。
 - 标题、粗体、斜体、删除线、引用、列表、任务列表、表格、链接、图片和代码高亮。
 - 新建、打开、保存、另存为、拖放文件和最近文档。
-- 文档大纲、标题跳转、字数与字符统计。
+- 侧栏分成“文件”和“大纲”两个标签页，标题跳转（分栏模式下预览会跟着定位）、字数与字符统计。
+- 分栏左边是 Markdown 源码，右边是渲染后的实时预览，两边按源码行双向同步滚动。
+- 预览里的本地图片按文档所在目录解析，点击预览中的链接会用系统默认浏览器打开。
 - 浅色与深色主题、专注模式和打字机模式。
 - 800ms 自动恢复草稿、未保存关闭保护与外部文件修改提示。
 - 导出经过净化处理的独立 HTML。
@@ -44,10 +49,10 @@ npm run dist:win
 
 Windows 产物写入 `dist/`：
 
-- `Inkstone-<version>-<arch>.exe`：便携版，无需安装。
-- `Inkstone-Setup-<version>-<arch>.exe`：NSIS 安装版。
+- `FuckTypora-<version>-<arch>.exe`：便携版，无需安装。
+- `FuckTypora-Setup-<version>-<arch>.exe`：NSIS 安装版。
 
-当前版本示例：`Inkstone-0.1.0-x64.exe` 与 `Inkstone-Setup-0.1.0-x64.exe`。
+当前版本示例：`FuckTypora-0.1.0-x64.exe` 与 `FuckTypora-Setup-0.1.0-x64.exe`。
 
 ## 打开文件
 
@@ -55,10 +60,12 @@ Windows 产物写入 `dist/`：
 
 - 点击左侧“打开文件”或按 `Ctrl+O`。
 - 将文件拖入应用窗口。
-- 使用 Windows“打开方式”选择 `Inkstone.exe`。
-- 将文件路径作为启动参数传入便携版，例如 `Inkstone.exe D:\写作\笔记.md`。
+- 使用 Windows“打开方式”选择 `FuckTypora.exe`。
+- 将文件路径作为启动参数传入便携版，例如 `FuckTypora.exe D:\写作\笔记.md`。
 
 应用只保留一个编辑器实例；在应用已经运行时再次打开文件，会把该文件交给现有窗口。
+
+安装向导完成页上有默认勾选的「将 FuckTypora 设为 .md 的默认打开方式」，取消勾选则完全不写注册表；勾选只改当前用户的 `HKCU\Software\Classes\.md`，并会清除 Windows 现有的 `.md` `UserChoice` 记录——Windows 10/11 优先认那条带哈希校验的记录，不删就压不过 Typora，代价是原先选定的默认程序被替换，之后在「设置」里重新指定也会再次覆盖它。卸载只撤销仍指向 FuckTypora 的那部分写入，不碰 `UserChoice`。
 
 ## 快捷键
 
@@ -81,7 +88,7 @@ Windows 产物写入 `dist/`：
 | 专注模式 | `F11` |
 | 退出专注模式或关闭浮层 | `Escape` |
 
-打字机模式和文档导航可从“视图”“文件”菜单或命令面板调用。
+窗口不带原生菜单栏，所有命令都收在命令面板里（`Ctrl+Shift+P`），包括打字机模式、浅色/深色主题切换与“关于 FuckTypora”。
 
 ## 本地数据
 
@@ -91,7 +98,11 @@ Windows 产物写入 `dist/`：
 
 ## 与 Typora 的差异
 
-墨屿参考了 Typora 的“沉浸式单栏即时渲染”产品思路，但未复制 Typora 的源代码、图标、字体、截图、主题或其他品牌素材。墨屿使用 CodeMirror 6 保留 Markdown 源文本作为唯一数据源，首版不包含云同步、插件市场、公式编辑器和 PDF 导出。
+名字和图标都是对 Typora 的戏仿。FuckTypora 与 Typora 没有任何关联、赞助或授权关系，Typora 是其各自所有者的商标。
+
+代码层面没有复用 Typora 的源代码、主题、字体文件或截图：编辑器基于 CodeMirror 6，Markdown 源文本始终是唯一数据源，渲染走 markdown-it 加 DOMPurify。首版不包含云同步、插件市场、公式编辑器和 PDF 导出。
+
+应用图标是个例外：它直接拿 Typora 的官方图标当被踢的对象。自用和戏仿用途没问题，但如果要正式分发给别人，建议先换成一张原创图形。
 
 ## 许可证
 

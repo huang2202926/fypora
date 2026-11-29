@@ -2,14 +2,18 @@ import { describe, expect, it } from 'vitest';
 import { createWindowOptions } from '../src/main/window-options.js';
 
 describe('main window options', () => {
-  it('uses the native Windows title bar so app controls remain clickable', () => {
+  it('hides the Windows title bar and tints the native caption overlay', () => {
     const options = createWindowOptions({
       preloadPath: 'C:\\App\\preload.js',
       theme: 'light'
     });
 
-    expect(options.titleBarStyle).toBeUndefined();
-    expect(options.titleBarOverlay).toBeUndefined();
+    expect(options.titleBarStyle).toBe('hidden');
+    expect(options.titleBarOverlay).toEqual({
+      color: '#f7f2e8',
+      symbolColor: '#443f39',
+      height: 58
+    });
     expect(options.backgroundColor).toBe('#f7f2e8');
   });
 
@@ -19,6 +23,10 @@ describe('main window options', () => {
       theme: 'dark'
     });
 
+    expect(options.titleBarOverlay).toMatchObject({
+      color: '#171512',
+      symbolColor: '#f4eee3'
+    });
     expect(options.webPreferences).toMatchObject({
       preload: 'C:\\App\\preload.js',
       contextIsolation: true,

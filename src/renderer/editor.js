@@ -20,35 +20,35 @@ import { createInstantPreview, instantPreviewTheme } from './instant-preview.js'
 const editorTheme = EditorView.theme({
   '&': {
     height: '100%',
-    color: 'var(--inkstone-text, #29241f)',
+    color: 'var(--fucktypora-text, #29241f)',
     backgroundColor: 'transparent',
-    fontSize: 'var(--inkstone-editor-font-size, 17px)'
+    fontSize: 'var(--fucktypora-editor-font-size, 17px)'
   },
   '.cm-scroller': {
     overflow: 'auto',
-    fontFamily: 'var(--inkstone-editor-font, Georgia, "Noto Serif SC", serif)',
+    fontFamily: 'var(--fucktypora-editor-font, Georgia, "Noto Serif SC", serif)',
     lineHeight: '1.78',
     padding: '40px 0 120px'
   },
   '.cm-content': {
-    maxWidth: 'var(--inkstone-editor-measure, 760px)',
+    maxWidth: 'var(--fucktypora-editor-measure, 760px)',
     margin: '0 auto',
     padding: '0 48px',
-    caretColor: 'var(--inkstone-accent, #b36f24)'
+    caretColor: 'var(--fucktypora-accent, #b36f24)'
   },
   '.cm-line': { padding: '0 2px' },
   '.cm-gutters': {
     backgroundColor: 'transparent',
     border: 'none',
-    color: 'var(--inkstone-muted, #887b6c)'
+    color: 'var(--fucktypora-muted, #887b6c)'
   },
   '.cm-activeLine': { backgroundColor: 'transparent' },
   '.cm-activeLineGutter': { backgroundColor: 'transparent' },
   '.cm-selectionBackground': {
-    backgroundColor: 'var(--inkstone-selection, rgba(196, 139, 72, 0.24)) !important'
+    backgroundColor: 'var(--fucktypora-selection, rgba(196, 139, 72, 0.24)) !important'
   },
   '&.cm-focused': { outline: 'none' },
-  '.cm-cursor': { borderLeftColor: 'var(--inkstone-accent, #b36f24)' },
+  '.cm-cursor': { borderLeftColor: 'var(--fucktypora-accent, #b36f24)' },
   '.cm-md-heading-1': {
     fontSize: '2.05em',
     fontWeight: '700',
@@ -68,18 +68,18 @@ const editorTheme = EditorView.theme({
   '.cm-md-heading-5': { fontSize: '1.04em', fontWeight: '650' },
   '.cm-md-heading-6': { fontSize: '1em', fontWeight: '650' },
   '.cm-md-cursor-context .cm-md-mark': {
-    color: 'var(--inkstone-text, #29241f)',
+    color: 'var(--fucktypora-text, #29241f)',
     opacity: '0.9'
   }
 });
 
 const splitStateTheme = EditorView.theme({
-  '&': { borderRight: '1px solid var(--inkstone-border, #ddd3c6)' }
+  '&': { borderRight: '1px solid var(--fucktypora-border, #ddd3c6)' }
 });
 
 function modeExtensions(mode) {
   const modeClass = EditorView.editorAttributes.of({
-    class: `inkstone-editor inkstone-mode-${mode}`
+    class: `fucktypora-editor fucktypora-mode-${mode}`
   });
 
   if (mode === 'instant') {

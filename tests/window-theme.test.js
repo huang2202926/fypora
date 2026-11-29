@@ -15,12 +15,12 @@ describe('window theme', () => {
     expect(getTitleBarOverlay('light')).toEqual({
       color: '#f7f2e8',
       symbolColor: '#443f39',
-      height: 44
+      height: 58
     });
     expect(getTitleBarOverlay('dark')).toEqual({
       color: '#171512',
       symbolColor: '#f4eee3',
-      height: 44
+      height: 58
     });
   });
 

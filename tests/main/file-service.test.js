@@ -21,7 +21,7 @@ afterEach(async () => {
 });
 
 async function createTemporaryDirectory() {
-  const directory = await mkdtemp(join(tmpdir(), 'inkstone-files-'));
+  const directory = await mkdtemp(join(tmpdir(), 'fucktypora-files-'));
   temporaryDirectories.push(directory);
   return directory;
 }

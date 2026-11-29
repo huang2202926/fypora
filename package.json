@@ -1,10 +1,10 @@
 {
-  "name": "inkstone-markdown-editor",
+  "name": "fucktypora",
   "version": "0.1.0",
   "description": "A calm local Markdown editor for Windows",
   "main": "out/main/index.js",
   "type": "module",
-  "author": "Inkstone",
+  "author": "FuckTypora",
   "license": "MIT",
   "scripts": {
     "dev": "electron-vite dev",
@@ -36,9 +36,9 @@
     "vitest": "^3.0.9"
   },
   "build": {
-    "appId": "io.inkstone.editor",
-    "productName": "Inkstone",
-    "artifactName": "Inkstone-${version}-${arch}.${ext}",
+    "appId": "io.fucktypora.editor",
+    "productName": "FuckTypora",
+    "artifactName": "FuckTypora-${version}-${arch}.${ext}",
     "asar": true,
     "fileAssociations": [
       {
@@ -75,10 +75,10 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "artifactName": "Inkstone-Setup-${version}-${arch}.${ext}"
+      "artifactName": "FuckTypora-Setup-${version}-${arch}.${ext}"
     },
     "portable": {
-      "artifactName": "Inkstone-${version}-${arch}.${ext}"
+      "artifactName": "FuckTypora-${version}-${arch}.${ext}"
     }
   },
   "allowScripts": {

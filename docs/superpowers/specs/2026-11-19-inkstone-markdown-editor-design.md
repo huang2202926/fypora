@@ -1,8 +1,8 @@
-# 墨屿 Markdown 编辑器设计规格
+# FuckTypora Markdown 编辑器设计规格
 
 ## 1. 产品目标
 
-墨屿是一款面向 Windows 的原创本地 Markdown 编辑器。它以 Typora 的单栏即时渲染写作体验为通用参考，但不复用 Typora 的源代码、图标、字体文件、主题资源或品牌素材。
+FuckTypora 是一款面向 Windows 的原创本地 Markdown 编辑器。它以 Typora 的单栏即时渲染写作体验为通用参考，但不复用 Typora 的源代码、字体文件、主题资源或品牌素材（应用图标除外，见 README 的说明）。
 
 核心目标是让用户打开应用后无需理解 Markdown 源码语法，也能在同一个写作面中完成长文写作、结构整理、预览、保存和导出。
 

@@ -1,13 +1,13 @@
-/* Inkstone's visual system is original; all fonts are local. */
+/* FuckTypora's visual system is original; all fonts are local. */
 
 :root {
   color-scheme: light;
   --font-ui: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
   --font-reading: Georgia, "Noto Serif SC", "Songti SC", "STSong", serif;
   --font-mono: "Cascadia Mono", Consolas, "SFMono-Regular", monospace;
-  --inkstone-editor-font: var(--font-reading);
-  --inkstone-editor-font-size: 17px;
-  --inkstone-editor-measure: 760px;
+  --fucktypora-editor-font: var(--font-reading);
+  --fucktypora-editor-font-size: 17px;
+  --fucktypora-editor-measure: 760px;
   --header-height: 58px;
   --status-height: 30px;
   --sidebar-width: 248px;
@@ -43,15 +43,18 @@
   --code: #f1eadf;
   --blockquote: #6b6053;
 
-  --inkstone-text: var(--text);
-  --inkstone-muted: var(--muted);
-  --inkstone-accent: var(--accent);
-  --inkstone-selection: var(--selection);
-  --inkstone-border: var(--border);
-  --inkstone-editor-marker: var(--faint);
-  --inkstone-inline-code-bg: var(--inline-code);
-  --inkstone-code-bg: var(--code);
-  --inkstone-link: #8a4f16;
+  --fucktypora-text: var(--text);
+  --fucktypora-muted: var(--muted);
+  --fucktypora-accent: var(--accent);
+  --fucktypora-selection: var(--selection);
+  --fucktypora-border: var(--border);
+  --fucktypora-editor-marker: var(--faint);
+  --fucktypora-inline-code-bg: var(--inline-code);
+  --fucktypora-code-bg: var(--code);
+  --fucktypora-link: #8a4f16;
+  --fucktypora-table-row: rgba(84, 67, 49, 0.045);
+  --fucktypora-table-head: rgba(84, 67, 49, 0.1);
+  --fucktypora-table-edit-bg: rgba(196, 139, 72, 0.09);
 }
 
 .app-frame[data-theme="dark"] {
@@ -86,15 +89,18 @@
   --inline-code: rgba(223, 188, 148, 0.11);
   --code: #28241f;
   --blockquote: #c9bdad;
-  --inkstone-text: var(--text);
-  --inkstone-muted: var(--muted);
-  --inkstone-accent: var(--accent);
-  --inkstone-selection: var(--selection);
-  --inkstone-border: var(--border);
-  --inkstone-editor-marker: var(--faint);
-  --inkstone-inline-code-bg: var(--inline-code);
-  --inkstone-code-bg: var(--code);
-  --inkstone-link: #e5ad6c;
+  --fucktypora-text: var(--text);
+  --fucktypora-muted: var(--muted);
+  --fucktypora-accent: var(--accent);
+  --fucktypora-selection: var(--selection);
+  --fucktypora-border: var(--border);
+  --fucktypora-editor-marker: var(--faint);
+  --fucktypora-inline-code-bg: var(--inline-code);
+  --fucktypora-code-bg: var(--code);
+  --fucktypora-link: #e5ad6c;
+  --fucktypora-table-row: rgba(238, 222, 200, 0.05);
+  --fucktypora-table-head: rgba(238, 222, 200, 0.11);
+  --fucktypora-table-edit-bg: rgba(223, 164, 95, 0.12);
 }
 
 * {
@@ -179,12 +185,12 @@ dialog,
   display: grid;
   width: 100%;
   height: 100%;
-  grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
+  grid-template-columns: var(--sidebar-width) 9px minmax(0, 1fr);
   grid-template-rows: var(--header-height) minmax(0, 1fr) var(--status-height);
   grid-template-areas:
-    "header header"
-    "sidebar main"
-    "status status";
+    "header header header"
+    "sidebar resizer main"
+    "status status status";
   overflow: hidden;
   color: var(--text);
   background: var(--workspace);
@@ -195,7 +201,7 @@ dialog,
 }
 
 .app-frame[data-sidebar-open="false"] {
-  grid-template-columns: 0 minmax(0, 1fr);
+  grid-template-columns: 0 0 minmax(0, 1fr);
 }
 
 .app-frame[data-sidebar-open="false"] .sidebar {
@@ -215,6 +221,7 @@ dialog,
   padding: 10px 152px 8px 12px;
   border-bottom: 1px solid var(--border);
   background: color-mix(in srgb, var(--workspace) 94%, transparent);
+  -webkit-app-region: drag;
 }
 
 .header-leading,
@@ -245,17 +252,23 @@ dialog,
   width: 30px;
   height: 30px;
   flex: 0 0 30px;
-  border: 1px solid var(--border-strong);
+  overflow: hidden;
+  border: 0;
   border-radius: 9px;
   color: var(--accent);
-  background:
-    linear-gradient(145deg, color-mix(in srgb, var(--raised) 82%, transparent), transparent),
-    var(--accent-soft);
-  box-shadow: inset 0 1px 0 color-mix(in srgb, white 34%, transparent);
+  background: transparent;
+  box-shadow: none;
   font-family: var(--font-reading);
   font-size: 16px;
   font-weight: 600;
   place-items: center;
+}
+
+.brand-mark img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 
 .brand-mark::after {
@@ -266,8 +279,17 @@ dialog,
   height: 5px;
   border-radius: 50%;
   background: var(--accent);
-  content: "";
-  opacity: 0.42;
+  content: none;
+  opacity: 0;
+}
+
+.brand-name {
+  flex: 0 0 auto;
+  color: var(--text-soft);
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0.015em;
+  white-space: nowrap;
 }
 
 .document-heading {
@@ -275,6 +297,8 @@ dialog,
   min-width: 0;
   align-items: baseline;
   gap: 6px;
+  padding-left: 10px;
+  border-left: 1px solid var(--border);
   color: var(--text-soft);
   font-size: 13px;
   font-weight: 600;
@@ -376,15 +400,123 @@ dialog,
   grid-area: sidebar;
   min-width: 0;
   flex-direction: column;
-  overflow-x: hidden;
-  overflow-y: auto;
-  padding: 18px 14px 24px;
-  border-right: 1px solid var(--border);
+  overflow: hidden;
+  padding: 14px 14px 20px;
+  border-right: 0;
   background: var(--sidebar);
   transition:
     opacity 160ms ease,
     visibility 160ms ease,
     background-color 180ms ease;
+}
+
+.sidebar-divider {
+  position: relative;
+  grid-area: resizer;
+  width: 9px;
+  cursor: col-resize;
+  touch-action: none;
+  background: var(--sidebar);
+  transition: background-color 140ms ease;
+}
+
+.sidebar-divider::after {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 4px;
+  width: 1px;
+  background: var(--border);
+  content: "";
+  transition:
+    width 120ms ease,
+    background-color 120ms ease;
+}
+
+.sidebar-divider:hover,
+.sidebar-divider:focus-visible {
+  background: var(--accent-soft);
+  outline: none;
+}
+
+.sidebar-divider:hover::after,
+.sidebar-divider:focus-visible::after {
+  width: 2px;
+  background: var(--accent);
+}
+
+.sidebar-divider[hidden] {
+  display: none;
+}
+
+.app-frame.is-resizing-sidebar {
+  transition: none;
+}
+
+body.is-resizing-sidebar {
+  cursor: col-resize;
+  user-select: none;
+}
+
+.sidebar-tabs {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 20px;
+  padding: 0 7px 9px;
+  border-bottom: 1px solid var(--border);
+}
+
+.sidebar-tab {
+  position: relative;
+  min-height: 28px;
+  padding: 2px 1px 8px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  transition:
+    color 150ms ease,
+    background-color 150ms ease;
+}
+
+.sidebar-tab:hover {
+  color: var(--text-soft);
+}
+
+.sidebar-tab::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  border-radius: 2px;
+  background: transparent;
+  transition: background-color 160ms ease;
+}
+
+.sidebar-tab[aria-selected="true"] {
+  color: var(--text);
+}
+
+.sidebar-tab[aria-selected="true"]::after {
+  background: var(--accent-line);
+}
+
+.sidebar-panel {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding-top: 16px;
+}
+
+.sidebar-panel[hidden] {
+  display: none;
 }
 
 .sidebar-primary-actions {
@@ -452,9 +584,13 @@ dialog,
   margin-top: 26px;
 }
 
+.sidebar-panel > .sidebar-section:first-child {
+  margin-top: 0;
+}
+
 .recent-section {
-  margin-top: auto;
-  padding-top: 24px;
+  margin-top: 26px;
+  padding-top: 0;
 }
 
 .section-heading-row {
@@ -679,13 +815,8 @@ dialog,
   background: color-mix(in srgb, var(--workspace) 88%, var(--raised));
 }
 
-.app-frame[data-mode="instant"] .preview-pane {
-  border-left: 0;
-  background: var(--workspace);
-}
-
 .preview-content {
-  max-width: var(--inkstone-editor-measure);
+  max-width: var(--fucktypora-editor-measure);
   min-height: 100%;
   margin: 0 auto;
   padding: 46px 48px 140px;
@@ -745,8 +876,8 @@ dialog,
 }
 
 .preview-content a {
-  color: var(--inkstone-link);
-  text-decoration-color: color-mix(in srgb, var(--inkstone-link) 45%, transparent);
+  color: var(--fucktypora-link);
+  text-decoration-color: color-mix(in srgb, var(--fucktypora-link) 45%, transparent);
   text-underline-offset: 0.16em;
 }
 
@@ -843,6 +974,18 @@ dialog,
   color: var(--text);
   background: var(--hover);
   font-weight: 650;
+}
+
+/* Column alignment reaches the DOM as data-align because inline styles are
+   stripped while sanitizing. Left stays the default set on th/td above. */
+.preview-content th[data-align="center"],
+.preview-content td[data-align="center"] {
+  text-align: center;
+}
+
+.preview-content th[data-align="right"],
+.preview-content td[data-align="right"] {
+  text-align: right;
 }
 
 .preview-content tr:nth-child(even) td {
@@ -1270,7 +1413,7 @@ input:focus-visible,
 }
 
 .cm-gutters {
-  padding-top: 40px;
+  padding-top: 0;
   color: var(--faint) !important;
   font: 11px/1.78 var(--font-mono);
 }
@@ -1351,6 +1494,7 @@ input:focus-visible,
 }
 
 .app-frame[data-focused="true"] .document-heading,
+.app-frame[data-focused="true"] .brand-name,
 .app-frame[data-focused="true"] .brand-mark,
 .app-frame[data-focused="true"] .mode-switcher,
 .app-frame[data-focused="true"] [data-action="toggle-sidebar"],
@@ -1360,7 +1504,7 @@ input:focus-visible,
 }
 
 .app-frame[data-focused="true"] {
-  grid-template-columns: 0 minmax(0, 1fr);
+  grid-template-columns: 0 0 minmax(0, 1fr);
 }
 
 .app-frame[data-focused="true"] .sidebar {
@@ -1384,17 +1528,17 @@ input:focus-visible,
   color: color-mix(in srgb, var(--faint) 72%, transparent);
 }
 
-.inkstone-mode-instant .cm-scroller {
+.fucktypora-mode-instant .cm-scroller {
   padding-top: 48px;
 }
 
-.inkstone-mode-source .cm-scroller,
-.inkstone-mode-split .cm-scroller {
+.fucktypora-mode-source .cm-scroller,
+.fucktypora-mode-split .cm-scroller {
   padding-top: 30px;
 }
 
-.inkstone-mode-source .cm-content,
-.inkstone-mode-split .cm-content {
+.fucktypora-mode-source .cm-content,
+.fucktypora-mode-split .cm-content {
   padding-right: 34px;
   padding-left: 34px;
 }
@@ -1423,7 +1567,7 @@ input:focus-visible,
 
 @media (max-width: 1120px) {
   :root {
-    --inkstone-editor-measure: 720px;
+    --fucktypora-editor-measure: 720px;
   }
 
   .app-header {
@@ -1438,7 +1582,7 @@ input:focus-visible,
 
 @media (max-width: 980px) {
   .app-frame {
-    grid-template-columns: 0 minmax(0, 1fr);
+    grid-template-columns: 0 0 minmax(0, 1fr);
   }
 
   .sidebar {
@@ -1488,8 +1632,8 @@ input:focus-visible,
     left: 14px;
   }
 
-  .inkstone-mode-source .cm-content,
-  .inkstone-mode-split .cm-content {
+  .fucktypora-mode-source .cm-content,
+  .fucktypora-mode-split .cm-content {
     padding-right: 22px;
     padding-left: 22px;
   }
@@ -1497,11 +1641,12 @@ input:focus-visible,
   .preview-content {
     padding: 30px 28px 100px;
   }
+
 }
 
 @media (max-width: 720px) {
   :root {
-    --inkstone-editor-font-size: 16px;
+    --fucktypora-editor-font-size: 16px;
   }
 
   .app-header {

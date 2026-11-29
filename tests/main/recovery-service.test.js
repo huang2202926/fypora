@@ -15,7 +15,7 @@ afterEach(async () => {
 });
 
 async function createDirectory() {
-  const directory = await mkdtemp(join(tmpdir(), 'inkstone-recovery-'));
+  const directory = await mkdtemp(join(tmpdir(), 'fucktypora-recovery-'));
   directories.push(directory);
   return directory;
 }
