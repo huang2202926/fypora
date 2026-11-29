@@ -5,6 +5,7 @@ import { EditorView } from '@codemirror/view';
 import MarkdownIt from 'markdown-it';
 import {
   createInstantPreview,
+  instantBlockScan,
   instantTableBlocks,
   tableBlocksField
 } from '../../src/renderer/instant-preview.js';
@@ -320,4 +321,104 @@ describe('cached table blocks', () => {
     expect(view.state.selection.main.head).toBeGreaterThan(table.from);
     expect(view.state.field(tableBlocksField)).toBe(cache);
   });
+});
+
+
+describe('instant preview block polish', () => {
+  it('keeps the visual indentation of nested list items', () => {
+    const view = createView('- parent\n  - child\n    - grandchild\n\nEnd');
+    view.dispatch({ selection: { anchor: view.state.doc.length } });
+
+    const items = [...view.dom.querySelectorAll('.cm-line.cm-md-list-item')];
+    expect(items.map((item) => item.textContent.trim())).toEqual([
+      'parent',
+      'child',
+      'grandchild'
+    ]);
+    expect(items[1].getAttribute('style')).toContain('--list-indent: 2');
+    expect(items[2].getAttribute('style')).toContain('--list-indent: 4');
+  });
+
+  it('renders a standalone thematic break instead of three hyphens', () => {
+    const view = createView('# Top\n\n---\n\nAfter');
+    view.dispatch({ selection: { anchor: view.state.doc.length } });
+
+    expect(view.dom.querySelectorAll('.cm-line.cm-md-hr')).toHaveLength(1);
+    expect(view.dom.textContent).not.toContain('---');
+  });
+
+  it('leaves a setext heading underline as source text', () => {
+    const view = createView('Title\n---\n\nAfter');
+    view.dispatch({ selection: { anchor: view.state.doc.length } });
+
+    expect(view.dom.querySelectorAll('.cm-line.cm-md-hr')).toHaveLength(0);
+  });
+
+  it('toggles task list checkboxes from the editor', () => {
+    const view = createView('- [ ] first\n- [x] second\n\nEnd');
+    view.dispatch({ selection: { anchor: view.state.doc.length } });
+
+    const boxes = [...view.dom.querySelectorAll('.cm-md-task-checkbox')];
+    expect(boxes).toHaveLength(2);
+    expect(boxes[0].checked).toBe(false);
+    expect(boxes[1].checked).toBe(true);
+
+    boxes[0].dispatchEvent(
+      new MouseEvent('click', { bubbles: true, cancelable: true })
+    );
+
+    expect(view.state.doc.line(1).text).toBe('- [x] first');
+  });
+
+  it('keeps task checkbox indentation for nested tasks', () => {
+    const view = createView('- [ ] parent\n  - [ ] child\n\nEnd');
+    view.dispatch({ selection: { anchor: view.state.doc.length } });
+
+    const items = [...view.dom.querySelectorAll('.cm-line.cm-md-list-item')];
+    expect(items[1].getAttribute('style')).toContain('--list-indent: 2');
+    expect(items[1].querySelector('.cm-md-task-checkbox')).not.toBeNull();
+  });
+  it('caches fence metadata with the same scan as tables', () => {
+    const state = createState('```js\ncode\n```\n\ntext');
+    const scan = instantBlockScan(state);
+
+    expect([...scan.fenceLines]).toEqual([1, 3]);
+    expect([...scan.codeLines]).toEqual([2]);
+    expect(countLineReads(() => instantBlockScan(state))).toBe(0);
+  });
+
+  it('renders an image-only line as a block image and reveals source at the cursor', async () => {
+    const parent = document.createElement('div');
+    document.body.appendChild(parent);
+    const view = new EditorView({
+      parent,
+      state: EditorState.create({
+        doc: '![封面](assets/a.png)\n\nEnd',
+        extensions: [
+          history(),
+          createInstantPreview({
+            getMode: () => 'instant',
+            resolveImageSource: async (source) =>
+              `file:///C:/notes/${source}`
+          })
+        ]
+      })
+    });
+    views.push(view);
+
+    view.dispatch({ selection: { anchor: view.state.doc.length } });
+
+    let image = null;
+    for (let attempt = 0; attempt < 20 && !image; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      image = view.dom.querySelector('.cm-md-image img');
+    }
+    expect(image).not.toBeNull();
+    expect(image.getAttribute('src')).toBe('file:///C:/notes/assets/a.png');
+    expect(view.dom.querySelector('figcaption')?.textContent).toBe('封面');
+
+    view.dispatch({ selection: { anchor: 1 } });
+    expect(view.dom.textContent).toContain('![封面](assets/a.png)');
+  });
+
 });

@@ -1,6 +1,6 @@
 const TITLE_BAR_THEMES = Object.freeze({
   light: Object.freeze({
-    color: '#f7f2e8',
+    color: '#fdfcf9',
     symbolColor: '#443f39',
     height: 58
   }),

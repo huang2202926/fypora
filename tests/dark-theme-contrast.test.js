@@ -78,7 +78,10 @@ describe('dark theme readability', () => {
     ['secondary text', 'text-soft', 'sidebar', 4.5],
     ['muted text', 'muted', 'workspace', 4.5],
     ['fine print and markers', 'faint', 'raised', 4.5],
-    ['accent text', 'accent', 'workspace', 4.5]
+    ['recent-folder text', 'faint', 'sidebar', 4.5],
+    ['accent text', 'accent', 'workspace', 4.5],
+    ['link text', 'fucktypora-link', 'workspace', 4.5],
+    ['focus ring', 'focus', 'workspace', 3]
   ])('%s meets WCAG AA contrast', (_label, foreground, background, minimum) => {
     expect(
       contrastRatio(readColor(dark, foreground), readColor(dark, background))
@@ -95,5 +98,33 @@ describe('dark theme readability', () => {
     const declaration = new RegExp(`--${token}:\\s*[^;]+;`, 'u');
     expect(light).toMatch(declaration);
     expect(dark).toMatch(declaration);
+  });
+});
+
+describe('light theme readability', () => {
+  const css = readFileSync('src/renderer/styles.css', 'utf8');
+  const light = extractThemeBlock(css, ':root');
+
+  it.each([
+    ['primary text', 'text', 'workspace', 7],
+    ['secondary text', 'text-soft', 'sidebar', 4.5],
+    ['muted text', 'muted', 'workspace', 4.5],
+    ['fine print and markers', 'faint', 'raised', 4.5],
+    ['recent-folder text', 'faint', 'sidebar', 4.5],
+    ['accent text', 'accent', 'workspace', 4.5],
+    ['link text', 'fucktypora-link', 'workspace', 4.5],
+    ['focus ring', 'focus', 'workspace', 3]
+  ])('%s meets WCAG AA contrast', (_label, foreground, background, minimum) => {
+    expect(
+      contrastRatio(readColor(light, foreground), readColor(light, background))
+    ).toBeGreaterThanOrEqual(minimum);
+  });
+
+  it('keeps the warm chrome layers ordered from canvas to workspace', () => {
+    const canvas = relativeLuminance(readColor(light, 'canvas'));
+    const sidebar = relativeLuminance(readColor(light, 'sidebar'));
+    const workspace = relativeLuminance(readColor(light, 'workspace'));
+    expect(sidebar).toBeGreaterThan(canvas);
+    expect(workspace).toBeGreaterThan(sidebar);
   });
 });

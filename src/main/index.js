@@ -1,6 +1,7 @@
 import {
   app,
   BrowserWindow,
+  clipboard,
   dialog,
   ipcMain,
   Menu,
@@ -71,6 +72,198 @@ function setZoomLevel(window, level) {
   window.webContents.setZoomLevel(clamped);
 }
 
+const RENDERER_CRASH_DIALOG = {
+  type: 'error',
+  title: '页面已停止运行',
+  message: '编辑窗口意外停止运行',
+  detail: '可以重新载入以继续使用；尚未保存的更改可能已经丢失。',
+  buttons: ['重新载入', '退出'],
+  defaultId: 0,
+  cancelId: 1,
+  noLink: true
+};
+
+const RENDERER_UNRESPONSIVE_DIALOG = {
+  type: 'warning',
+  title: '编辑窗口无响应',
+  message: '编辑窗口暂时没有响应',
+  detail: '可以继续等待，或重新载入窗口；重新载入可能丢失尚未保存的更改。',
+  buttons: ['重新载入', '继续等待'],
+  defaultId: 1,
+  cancelId: 1,
+  noLink: true
+};
+
+function isWindowUsable(window) {
+  return Boolean(
+    window &&
+      !window.isDestroyed?.() &&
+      window.webContents &&
+      !window.webContents.isDestroyed?.()
+  );
+}
+
+// Keeps renderer failures from leaving a dead white window behind. Dialogs are
+// serialized so a crash cannot stack a second prompt on top of an unresponsive
+// warning, and a failed reload tears the window down instead of retrying.
+export function attachRendererResilience(window, { dialog, logger = console } = {}) {
+  if (!window?.webContents || typeof dialog?.showMessageBox !== 'function') {
+    throw new TypeError('Renderer resilience requires a window and dialog.');
+  }
+
+  const contents = window.webContents;
+  let disposed = false;
+  let cleanedUp = false;
+  let crashRecovery = false;
+  let reloadPending = false;
+  let unresponsiveNotified = false;
+  let taskQueue = Promise.resolve();
+
+  function cleanup() {
+    if (cleanedUp) return;
+    cleanedUp = true;
+    contents.removeListener?.('render-process-gone', handleRenderProcessGone);
+    contents.removeListener?.('unresponsive', handleUnresponsive);
+    contents.removeListener?.('responsive', handleResponsive);
+    contents.removeListener?.('did-finish-load', handleDidFinishLoad);
+    contents.removeListener?.('did-fail-load', handleDidFailLoad);
+    window.removeListener?.('closed', handleClosed);
+  }
+
+  function shutdown() {
+    if (disposed) return;
+    disposed = true;
+    cleanup();
+    if (window.isDestroyed?.()) return;
+
+    try {
+      if (typeof window.destroy === 'function') {
+        window.destroy();
+      } else {
+        window.close();
+      }
+    } catch (error) {
+      logger.error?.('Failed to close the editor window after a renderer failure.', error);
+      try {
+        window.close();
+      } catch (closeError) {
+        logger.error?.('Failed to force-close the editor window.', closeError);
+      }
+    }
+  }
+
+  function reloadWindow() {
+    if (disposed) return;
+    if (!isWindowUsable(window)) {
+      shutdown();
+      return;
+    }
+
+    reloadPending = true;
+    try {
+      const result = contents.reload();
+      if (result && typeof result.catch === 'function') {
+        result.catch((error) => {
+          logger.error?.('Failed to reload the editor window.', error);
+          shutdown();
+        });
+      }
+    } catch (error) {
+      reloadPending = false;
+      logger.error?.('Failed to reload the editor window.', error);
+      shutdown();
+    }
+  }
+
+  async function askToReload(options) {
+    if (disposed) return null;
+    if (!isWindowUsable(window)) {
+      shutdown();
+      return null;
+    }
+
+    try {
+      const result = await dialog.showMessageBox(window, options);
+      return typeof result?.response === 'number' ? result.response : null;
+    } catch (error) {
+      logger.error?.('Failed to show the renderer recovery dialog.', error);
+      shutdown();
+      return null;
+    }
+  }
+
+  function enqueue(task) {
+    taskQueue = taskQueue.then(task).catch((error) => {
+      logger.error?.('Renderer recovery failed.', error);
+      shutdown();
+    });
+  }
+
+  function handleRenderProcessGone(_event, details) {
+    if (disposed || crashRecovery || details?.reason === 'clean-exit') return;
+    crashRecovery = true;
+    unresponsiveNotified = true;
+
+    enqueue(async () => {
+      if (disposed || reloadPending) return;
+      const response = await askToReload(RENDERER_CRASH_DIALOG);
+      if (response === 0) {
+        reloadWindow();
+      } else if (response !== null) {
+        shutdown();
+      }
+    });
+  }
+
+  function handleUnresponsive() {
+    if (disposed || crashRecovery || unresponsiveNotified) return;
+    unresponsiveNotified = true;
+
+    enqueue(async () => {
+      if (disposed || crashRecovery || reloadPending) return;
+      const response = await askToReload(RENDERER_UNRESPONSIVE_DIALOG);
+      if (response === 0) {
+        reloadWindow();
+      }
+    });
+  }
+
+  function handleResponsive() {
+    if (disposed) return;
+    unresponsiveNotified = false;
+  }
+
+  function handleDidFinishLoad() {
+    if (disposed) return;
+    reloadPending = false;
+    crashRecovery = false;
+    unresponsiveNotified = false;
+  }
+
+  function handleDidFailLoad(_event, errorCode, errorDescription, _url, isMainFrame) {
+    if (disposed || !reloadPending || isMainFrame === false) return;
+    reloadPending = false;
+    logger.error?.(
+      `Renderer reload failed (${errorCode}: ${errorDescription ?? 'unknown'}).`
+    );
+    shutdown();
+  }
+
+  function handleClosed() {
+    disposed = true;
+    cleanup();
+  }
+
+  contents.on('render-process-gone', handleRenderProcessGone);
+  contents.on('unresponsive', handleUnresponsive);
+  contents.on('responsive', handleResponsive);
+  contents.on('did-finish-load', handleDidFinishLoad);
+  contents.on('did-fail-load', handleDidFailLoad);
+  window.once?.('closed', handleClosed);
+
+  return cleanup;
+}
+
 // The window carries no menu bar, so the few accelerators that only lived in
 // the application menu are dispatched here. Everything else is already mapped
 // by the renderer keymap, and CodeMirror owns the editing shortcuts.
@@ -130,6 +323,7 @@ function createWindow() {
   });
 
   attachWindowShortcuts(window);
+  attachRendererResilience(window, { dialog });
 
   window.webContents.on('will-navigate', (event, url) => {
     if (url === window.webContents.getURL()) {
@@ -167,6 +361,7 @@ if (!hasSingleInstanceLock) {
     registerIpcHandlers({
       ipcMain,
       app,
+      clipboard,
       dialog,
       shell,
       getWindow: () => mainWindow,

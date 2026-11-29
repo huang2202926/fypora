@@ -13,7 +13,7 @@ describe('window theme', () => {
 
   it('returns matching native title bar colors for both themes', () => {
     expect(getTitleBarOverlay('light')).toEqual({
-      color: '#f7f2e8',
+      color: '#fdfcf9',
       symbolColor: '#443f39',
       height: 58
     });

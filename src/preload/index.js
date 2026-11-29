@@ -20,6 +20,10 @@ contextBridge.exposeInMainWorld('fucktypora', {
     toFileUrl: (path) => ipcRenderer.invoke('file:to-url', path),
     resolveImage: (documentPath, source) =>
       ipcRenderer.invoke('file:resolve-image', documentPath, source),
+    saveClipboardImage: (documentPath) =>
+      ipcRenderer.invoke('file:save-clipboard-image', documentPath),
+    importImage: (documentPath, sourcePath) =>
+      ipcRenderer.invoke('file:import-image', documentPath, sourcePath),
     exportHtml: (payload) => ipcRenderer.invoke('file:export-html', payload),
     pathForDroppedFile: (file) => {
       try {
@@ -40,6 +44,7 @@ contextBridge.exposeInMainWorld('fucktypora', {
     takePendingOpen: () => ipcRenderer.invoke('app:take-pending-open'),
     resolveClose: (allow) => ipcRenderer.send('window:resolve-close', Boolean(allow)),
     openExternal: (url) => ipcRenderer.invoke('system:open-external', url),
+    fetchImage: (url) => ipcRenderer.invoke('system:fetch-image', url),
     about: () => ipcRenderer.invoke('system:about')
   },
   events: {

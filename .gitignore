@@ -15,3 +15,11 @@ assets-src/
 
 .claude/
 
+
+# Local verification artifacts
+/outputs/ui-check/
+.tmp-*
+.electron-pid
+
+.packaged-pid
+

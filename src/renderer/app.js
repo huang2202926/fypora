@@ -7,7 +7,13 @@ import {
   wrapSelection
 } from './commands.js';
 import { attemptDocumentOpen } from './document-open.js';
+import {
+  isFileTooLargeError,
+  isStaleFileError,
+  stripErrorMarker
+} from '../shared/errors.js';
 import { createEditor } from './editor.js';
+import { shouldEnableInstantPreview } from './instant-preview.js';
 import { extractHeadings, resolveHeadingAtLine } from './outline.js';
 import { renderMarkdown } from './preview.js';
 import { createRecoveryCoordinator } from './recovery-coordinator.js';
@@ -44,10 +50,11 @@ const icon = (name) => {
     sun: '<circle cx="12" cy="12" r="3.5"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
     moon: '<path d="M19.5 15.2A7.8 7.8 0 0 1 8.8 4.5 8.1 8.1 0 1 0 19.5 15.2z"/>',
     focus:
-      '<path d="M8 3H4v4M16 3h4v4M8 21H4v-4M16 21h4v-4"/><circle cx="12" cy="12" r="4"/>',
-    typewriter: '<path d="M5 18h14M7 15l2-8h6l2 8M9 11h6M12 7V4"/>',
+      '<path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5M8 12h8"/>',
+    typewriter:
+      '<path d="M5 5h14v3H5zM12 8v10M8 18h8M7 12h3M14 12h3"/>',
     command:
-      '<path d="M9 7V5a2 2 0 1 0-2 2h10a2 2 0 1 0-2-2v2M9 17v2a2 2 0 1 1-2-2h10a2 2 0 1 1-2 2v-2M6 8h12v8H6z"/>',
+      '<path d="M9 6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3z"/>',
     close: '<path d="m6 6 12 12M18 6 6 18"/>',
     file: '<path d="M6 3h8l4 4v14H6zM14 3v5h5"/>'
   };
@@ -134,6 +141,15 @@ root.innerHTML = `
       <div class="banner-stack" id="banner-stack" aria-live="polite"></div>
       <div class="workspace-grid" id="workspace-grid">
         <section class="editor-pane" id="editor-pane" aria-label="Markdown 编辑区">
+          <div class="editor-empty" id="editor-empty" aria-hidden="true">
+            <p class="editor-empty-title">开始写作</p>
+            <p class="editor-empty-copy">输入 Markdown，或把 .md 文件、图片拖进窗口。</p>
+            <div class="editor-empty-shortcuts">
+              <span><kbd>Ctrl</kbd><kbd>N</kbd> 新建</span>
+              <span><kbd>Ctrl</kbd><kbd>O</kbd> 打开</span>
+              <span><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>P</kbd> 命令</span>
+            </div>
+          </div>
           <div class="editor-host" id="editor-host"></div>
         </section>
         <div
@@ -179,6 +195,36 @@ root.innerHTML = `
       </form>
     </dialog>
 
+    <dialog class="preferences-dialog" id="preferences-dialog" aria-labelledby="preferences-title">
+      <form method="dialog" class="dialog-card preferences-card">
+        <div class="dialog-icon" aria-hidden="true">${icon('typewriter')}</div>
+        <div class="preferences-fields">
+          <h2 id="preferences-title">外观偏好</h2>
+          <label class="preference-row">
+            <span>正文字号</span>
+            <input id="pref-font-size" type="number" min="14" max="24" step="1" />
+          </label>
+          <label class="preference-row">
+            <span>行宽（像素）</span>
+            <input id="pref-measure" type="number" min="560" max="1000" step="20" />
+          </label>
+          <label class="preference-row">
+            <span>正文字体</span>
+            <select id="pref-font">
+              <option value="serif">衬线（Georgia / 宋体）</option>
+              <option value="sans">无衬线（Segoe UI / 雅黑）</option>
+              <option value="mono">等宽（Cascadia Mono）</option>
+            </select>
+          </label>
+        </div>
+        <div class="dialog-actions">
+          <button type="button" class="secondary-button" data-pref-action="reset">恢复默认</button>
+          <button type="button" class="secondary-button" data-pref-action="cancel">取消</button>
+          <button type="submit" class="primary-button" data-pref-action="save">保存</button>
+        </div>
+      </form>
+    </dialog>
+
     <dialog class="command-dialog" id="command-palette" aria-labelledby="command-title">
       <div class="command-card">
         <div class="command-search-row">
@@ -188,12 +234,12 @@ root.innerHTML = `
           <kbd>Esc</kbd>
         </div>
         <h2 class="sr-only" id="command-title">命令面板</h2>
-        <div class="command-list" id="command-list"></div>
+        <div class="command-list" id="command-list" role="listbox" aria-label="命令列表"></div>
       </div>
     </dialog>
 
     <div class="drop-overlay" id="drop-overlay" aria-hidden="true">
-      <div>${icon('download')}<span>松开以打开 Markdown 文档</span></div>
+      <div>${icon('download')}<span>松开以打开文档，或把图片插入当前文档</span></div>
     </div>
   </div>
 `;
@@ -213,6 +259,7 @@ const elements = {
   recent: document.querySelector('#recent-list'),
   bannerStack: document.querySelector('#banner-stack'),
   editorHost: document.querySelector('#editor-host'),
+  editorEmpty: document.querySelector('#editor-empty'),
   editorPane: document.querySelector('#editor-pane'),
   workspaceGrid: document.querySelector('#workspace-grid'),
   splitDivider: document.querySelector('#split-divider'),
@@ -229,6 +276,10 @@ const elements = {
   decisionSave: document.querySelector('#decision-save'),
   decisionDiscard: document.querySelector('#decision-discard'),
   decisionCancel: document.querySelector('#decision-cancel'),
+  preferences: document.querySelector('#preferences-dialog'),
+  prefFontSize: document.querySelector('#pref-font-size'),
+  prefMeasure: document.querySelector('#pref-measure'),
+  prefFont: document.querySelector('#pref-font'),
   palette: document.querySelector('#command-palette'),
   commandInput: document.querySelector('#command-input'),
   commandList: document.querySelector('#command-list'),
@@ -253,6 +304,9 @@ let programmedPreviewScroll = -1;
 const scrollFrameFallbackMs = 24;
 let externalTimer = null;
 let externalCheckBusy = false;
+let statsTimer = null;
+let lastCountedContent = null;
+const resolveImageCache = new Map();
 let externalDiskDocument = null;
 let decisionResolver = null;
 let decisionInvoker = null;
@@ -260,6 +314,17 @@ let responsiveSidebarAutoCollapsed = false;
 let focusSidebarSnapshot = null;
 let splitRatio = 52;
 let sidebarWidth = 248;
+let commandSelectionIndex = 0;
+const DEFAULT_PREFERENCES = Object.freeze({
+  fontSize: 17,
+  measure: 760,
+  font: 'serif'
+});
+const FONT_STACKS = Object.freeze({
+  serif: 'Georgia, "Noto Serif SC", "Songti SC", "STSong", serif',
+  sans: '"Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif',
+  mono: '"Cascadia Mono", Consolas, "SFMono-Regular", monospace'
+});
 const SIDEBAR_MIN_WIDTH = 180;
 const SIDEBAR_MAX_WIDTH = 640;
 const narrowLayoutQuery = window.matchMedia('(max-width: 980px)');
@@ -270,6 +335,77 @@ function createRecoveryId() {
     return `draft-${globalThis.crypto.randomUUID()}`;
   }
   return `draft-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+function normalizePreferences(value) {
+  const fontSize = Math.round(Number(value?.fontSize));
+  const measure = Math.round(Number(value?.measure));
+  return {
+    fontSize:
+      Number.isFinite(fontSize) && fontSize >= 14 && fontSize <= 24
+        ? fontSize
+        : DEFAULT_PREFERENCES.fontSize,
+    measure:
+      Number.isFinite(measure) && measure >= 560 && measure <= 1000
+        ? measure
+        : DEFAULT_PREFERENCES.measure,
+    font: Object.hasOwn(FONT_STACKS, value?.font)
+      ? value.font
+      : DEFAULT_PREFERENCES.font
+  };
+}
+
+function applyPreferences(preferences) {
+  const safe = normalizePreferences(preferences);
+  const style = document.documentElement.style;
+  style.setProperty('--fucktypora-editor-font-size', `${safe.fontSize}px`);
+  style.setProperty('--fucktypora-editor-measure', `${safe.measure}px`);
+  style.setProperty('--font-reading', FONT_STACKS[safe.font]);
+  return safe;
+}
+
+function readStoredPreferences() {
+  try {
+    const raw = localStorage.getItem('fucktypora-preferences');
+    return normalizePreferences(raw ? JSON.parse(raw) : {});
+  } catch {
+    return { ...DEFAULT_PREFERENCES };
+  }
+}
+
+function writeStoredPreferences(preferences) {
+  try {
+    localStorage.setItem('fucktypora-preferences', JSON.stringify(preferences));
+  } catch {
+    // Preferences are optional when storage is unavailable.
+  }
+}
+
+function openPreferences() {
+  const preferences = readStoredPreferences();
+  elements.prefFontSize.value = String(preferences.fontSize);
+  elements.prefMeasure.value = String(preferences.measure);
+  elements.prefFont.value = preferences.font;
+  if (!elements.preferences.open) elements.preferences.showModal();
+  elements.prefFontSize.focus();
+  return true;
+}
+
+function closePreferences() {
+  if (elements.preferences.open) elements.preferences.close();
+  editor?.focus();
+}
+
+function applyPreferencesFromForm() {
+  const preferences = normalizePreferences({
+    fontSize: elements.prefFontSize.value,
+    measure: elements.prefMeasure.value,
+    font: elements.prefFont.value
+  });
+  applyPreferences(preferences);
+  writeStoredPreferences(preferences);
+  closePreferences();
+  setStatus('外观偏好已保存');
 }
 
 function escapeHtml(value) {
@@ -312,13 +448,28 @@ function notifyDirtyState(force = false) {
   desktop?.system?.setDirty?.(state.dirty);
 }
 
-function refreshDocumentChrome() {
+function updateCountsNow() {
+  clearTimeout(statsTimer);
+  statsTimer = null;
+  if (lastCountedContent === state.content) return;
+  lastCountedContent = state.content;
+  elements.characterCount.textContent = `${countCharacters(state.content)} 字符`;
+  elements.wordCount.textContent = `${countWords(state.content)} 字词`;
+}
+
+function scheduleCounts() {
+  clearTimeout(statsTimer);
+  statsTimer = window.setTimeout(updateCountsNow, 180);
+}
+
+function refreshDocumentChrome({ immediateCounts = false } = {}) {
   elements.title.textContent = state.title || '未命名';
   elements.dirty.hidden = !state.dirty;
   elements.saveState.textContent = state.dirty ? '未保存' : '已保存';
   document.title = `${getDocumentLabel(state.title, state.dirty)} - FuckTypora`;
-  elements.characterCount.textContent = `${countCharacters(state.content)} 字符`;
-  elements.wordCount.textContent = `${countWords(state.content)} 字词`;
+  elements.editorEmpty.hidden = Boolean(state.content.trim());
+  if (immediateCounts) updateCountsNow();
+  else scheduleCounts();
   notifyDirtyState();
 }
 
@@ -357,11 +508,33 @@ function refreshModeChrome() {
 
   elements.previewPane.hidden = state.viewMode !== 'split';
   elements.editorPane.hidden = false;
+  syncInstantPreviewNotice();
   elements.sidebarDivider.hidden =
     !state.sidebarOpen || state.focused || narrowLayoutQuery.matches;
   elements.splitDivider.hidden =
     state.viewMode !== 'split' || narrowLayoutQuery.matches;
   applySplitRatio(splitRatio);
+}
+
+function syncInstantPreviewNotice() {
+  const lines = editor?.view.state.doc.lines ?? 1;
+  const length = editor?.view.state.doc.length ?? 0;
+  const disabled =
+    state.viewMode === 'instant' &&
+    !shouldEnableInstantPreview({ lineCount: lines, length, mode: 'instant' });
+  const existing = state.warnings.some((warning) => warning.id === 'instant-scale');
+
+  if (disabled && !existing) {
+    state = addWarning(state, {
+      id: 'instant-scale',
+      kind: 'scale',
+      message: `文档较大（${lines} 行 / ${length} 字符），即时渲染已暂时关闭，先以源码显示，避免编辑卡顿。`
+    });
+    renderBanners();
+  } else if (!disabled && existing) {
+    state = removeWarning(state, 'instant-scale');
+    renderBanners();
+  }
 }
 
 function syncResponsiveSidebar() {
@@ -387,6 +560,7 @@ function applyEditorDocument(content) {
 
 function afterContentChange() {
   refreshDocumentChrome();
+  syncInstantPreviewNotice();
   scheduleOutline();
   scheduleRecovery();
   if (state.viewMode === 'split') schedulePreview();
@@ -401,12 +575,12 @@ function initializeEditor() {
       state = updateContent(state, value);
       afterContentChange();
     },
-    onSelectionChange(selection) {
+    onSelectionChange(selection, docChanged) {
       const line = editor.view.state.doc.lineAt(selection.head);
       const column = selection.head - line.from + 1;
       elements.cursor.textContent = `第 ${line.number} 行，第 ${column} 列`;
       updateActiveOutline(line.number);
-      if (state.typewriter) {
+      if (state.typewriter && docChanged) {
         editor.view.dispatch({
           effects: EditorView.scrollIntoView(selection.head, { y: 'center' })
         });
@@ -414,13 +588,105 @@ function initializeEditor() {
     },
     onSave: () => {
       void saveDocument();
-    }
+    },
+    resolveImageSource: (source) =>
+      desktop?.files?.resolveImage
+        ? desktop.files.resolveImage(state.path, source)
+        : source
   });
   editor.view.contentDOM.setAttribute('aria-label', 'Markdown 编辑器');
   editor.view.contentDOM.setAttribute('aria-multiline', 'true');
   editor.view.scrollDOM.addEventListener('scroll', handleEditorScroll, {
     passive: true
   });
+  editor.view.contentDOM.addEventListener('paste', handleEditorPaste);
+}
+
+const IMAGE_FILE_PATTERN = /\.(?:avif|bmp|gif|jpe?g|png|svg|webp)$/iu;
+
+function imageNameFromFile(file) {
+  return String(file?.name || '图片').replace(/\.[^.]+$/u, '') || '图片';
+}
+
+function insertMarkdownAtCursor(markdown) {
+  const view = editor?.view;
+  if (!view) return false;
+
+  const range = view.state.selection.main;
+  const doc = view.state.doc;
+  const before =
+    range.from > 0 ? doc.sliceString(range.from - 1, range.from) : '\n';
+  const after =
+    range.to < doc.length ? doc.sliceString(range.to, range.to + 1) : '\n';
+  const prefix = range.from === 0 || before === '\n' ? '' : '\n\n';
+  const suffix = range.to === doc.length || after === '\n' ? '' : '\n\n';
+  const insert = `${prefix}${markdown}${suffix}`;
+
+  view.dispatch({
+    changes: { from: range.from, to: range.to, insert },
+    selection: { anchor: range.from + prefix.length + markdown.length },
+    scrollIntoView: true
+  });
+  view.focus();
+  return true;
+}
+
+function imageMarkdown(alt, markdownPath) {
+  const safeAlt = String(alt || '图片').replace(/\]/gu, '\\]');
+  return `![${safeAlt}](${markdownPath})`;
+}
+
+async function ensureDocumentPathForImage() {
+  if (state.path) return true;
+  setStatus('插入图片前需要先保存文档', true);
+  await saveDocument(true);
+  return Boolean(state.path);
+}
+
+async function insertClipboardImage() {
+  if (!(await ensureDocumentPathForImage())) return false;
+  setStatus('正在保存粘贴的图片…', true);
+  try {
+    const image = await desktop.files.saveClipboardImage(state.path);
+    insertMarkdownAtCursor(imageMarkdown('粘贴的图片', image.markdownPath));
+    setStatus(`图片已保存到 ${image.markdownPath}`);
+    return true;
+  } catch (error) {
+    reportError('粘贴图片失败', error);
+    return false;
+  }
+}
+
+async function insertDroppedImages(files) {
+  if (!(await ensureDocumentPathForImage())) return false;
+  setStatus(`正在导入 ${files.length} 张图片…`, true);
+  try {
+    for (const file of files) {
+      const sourcePath = desktop.files.pathForDroppedFile(file);
+      if (!sourcePath) continue;
+      const image = await desktop.files.importImage(state.path, sourcePath);
+      insertMarkdownAtCursor(
+        imageMarkdown(imageNameFromFile(file), image.markdownPath)
+      );
+    }
+    setStatus(`已导入 ${files.length} 张图片到 assets/`);
+    return true;
+  } catch (error) {
+    reportError('导入图片失败', error);
+    return false;
+  }
+}
+
+function handleEditorPaste(event) {
+  const data = event.clipboardData;
+  if (!data) return;
+  const items = [...(data.items ?? [])];
+  const hasImage = items.some(
+    (item) => item.kind === 'file' && item.type.startsWith('image/')
+  );
+  if (!hasImage) return;
+  event.preventDefault();
+  void insertClipboardImage();
 }
 
 function setViewMode(mode) {
@@ -431,7 +697,13 @@ function setViewMode(mode) {
   resetScrollSync();
   if (mode === 'split') {
     renderPreviewNow();
-    syncPreviewFromEditor();
+    const nearTop = editor ? editor.view.scrollDOM.scrollTop <= 64 : true;
+    if (editor && nearTop) {
+      editor.view.scrollDOM.scrollTop = 0;
+      elements.previewPane.scrollTop = 0;
+    } else {
+      syncPreviewFromEditor();
+    }
   }
   editor?.focus();
   return true;
@@ -985,10 +1257,17 @@ async function hydratePreviewImages() {
 
   await Promise.all(
     images.map(async (image) => {
+      if (image.hasAttribute('data-remote-src')) return;
       const source = image.getAttribute('src');
       if (!source) return;
       try {
-        const resolved = await desktop.files.resolveImage(state.path, source);
+        const key = `${state.path}\u0000${source}`;
+        let resolved = resolveImageCache.get(key);
+        if (resolved === undefined) {
+          resolved = await desktop.files.resolveImage(state.path, source);
+          if (resolveImageCache.size > 200) resolveImageCache.clear();
+          resolveImageCache.set(key, resolved || '');
+        }
         if (resolved) {
           image.src = resolved;
         } else if (!/^(?:https?:|data:)/i.test(source)) {
@@ -1003,7 +1282,10 @@ async function hydratePreviewImages() {
 }
 
 function renderPreviewNow() {
-  const html = renderMarkdown(state.content, { lineAnchors: true });
+  const html = renderMarkdown(state.content, {
+    lineAnchors: true,
+    blockRemoteImages: true
+  });
 
   if (state.content.trim() && !html.trim()) {
     elements.preview.innerHTML =
@@ -1084,7 +1366,31 @@ function renderBanners() {
       discard.className = 'small-button secondary';
       discard.dataset.action = 'discard-recovery';
       discard.textContent = '丢弃';
+
+      if (recoveryEntries.length > 1) {
+        const select = document.createElement('select');
+        select.className = 'recovery-select';
+        select.id = 'recovery-select';
+        select.setAttribute('aria-label', '选择要处理的恢复草稿');
+        recoveryEntries.forEach((entry, index) => {
+          const option = document.createElement('option');
+          option.value = String(index);
+          const stamp = new Date(entry.updatedAt).toLocaleString('zh-CN', {
+            month: 'numeric',
+            day: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit'
+          });
+          option.textContent = `${entry.title || '未命名'} · ${stamp}`;
+          select.append(option);
+        });
+        actions.append(select);
+      }
+
       actions.append(restore, discard);
+    } else if (warning.kind === 'scale') {
+      // Informational only: clears automatically when the document shrinks or
+      // the view mode changes.
     } else if (warning.kind === 'external') {
       const reload = document.createElement('button');
       reload.type = 'button';
@@ -1204,7 +1510,9 @@ async function loadDocumentIntoEditor(document) {
   externalDiskDocument = null;
   recoveryTimer && clearTimeout(recoveryTimer);
   applyEditorDocument(state.content);
-  refreshDocumentChrome();
+  resolveImageCache.clear();
+  refreshDocumentChrome({ immediateCounts: true });
+  syncInstantPreviewNotice();
   refreshOutlineNow();
   renderPreviewNow();
   setStatus(`已打开 ${state.title}`);
@@ -1239,7 +1547,12 @@ async function openDocumentFromDialog() {
     openDocument: () => desktop.files.open(),
     onLoaded: loadOpenedDocument,
     onError: (error) => {
-      reportError('打开文件失败，请确认文件为 UTF-8 编码', error);
+      reportError(
+        isFileTooLargeError(error)
+          ? stripErrorMarker(error)
+          : '打开文件失败，请确认文件为 UTF-8 编码',
+        error
+      );
     }
   });
   if (!result.opened) return false;
@@ -1257,7 +1570,12 @@ async function openDocumentAtPath(filePath) {
     openDocument: () => desktop.files.openPath(filePath),
     onLoaded: loadOpenedDocument,
     onError: (error) => {
-      reportError('打开文件失败，请确认文件存在且为 UTF-8 编码', error);
+      reportError(
+        isFileTooLargeError(error)
+          ? stripErrorMarker(error)
+          : '打开文件失败，请确认文件存在且为 UTF-8 编码',
+        error
+      );
     }
   });
   if (!result.opened) return false;
@@ -1265,12 +1583,36 @@ async function openDocumentAtPath(filePath) {
   return true;
 }
 
+function writeCurrentDocument({ saveAs = false, expectedMtimeMs = null, force = false } = {}) {
+  const payload = {
+    content: state.content,
+    bom: state.bom,
+    defaultPath: state.path || `${state.title || '未命名'}.md`
+  };
+
+  if (saveAs || !state.path) {
+    return desktop.files.saveAs(payload);
+  }
+
+  return desktop.files.save({
+    path: state.path,
+    content: state.content,
+    bom: state.bom,
+    expectedMtimeMs,
+    force
+  });
+}
+
 async function saveDocument(saveAs = false) {
   const currentContent = editor?.getValue() ?? state.content;
   state = updateContent(state, currentContent);
   refreshDocumentChrome();
 
-  if (shouldPromptExternalOverwrite(state, saveAs)) {
+  const confirmedExternalOverwrite = shouldPromptExternalOverwrite(
+    state,
+    saveAs
+  );
+  if (confirmedExternalOverwrite) {
     const decision = await askDecision({
       title: '文件已被外部修改',
       message: '保存会覆盖磁盘上的新版本。是否继续覆盖？',
@@ -1282,15 +1624,36 @@ async function saveDocument(saveAs = false) {
   }
 
   try {
-    const payload = {
-      content: state.content,
-      bom: state.bom,
-      defaultPath: state.path || `${state.title || '未命名'}.md`
-    };
-    const saved =
-      saveAs || !state.path
-        ? await desktop.files.saveAs(payload)
-        : await desktop.files.save({ path: state.path, content: state.content, bom: state.bom });
+    let saved;
+    try {
+      saved = await writeCurrentDocument({
+        saveAs,
+        expectedMtimeMs: saveAs ? null : state.mtimeMs,
+        force: confirmedExternalOverwrite
+      });
+    } catch (error) {
+      if (!isStaleFileError(error) || saveAs) throw error;
+
+      const decision = await askDecision({
+        title: '磁盘上的文件已改变',
+        message:
+          '这个文件在打开后被其他程序修改过。现在保存会覆盖磁盘上的版本；取消则保留当前内存内容，稍后再次保存时仍会询问。',
+        saveLabel: '覆盖保存',
+        cancelLabel: '取消这次保存',
+        showDiscard: false
+      });
+      if (decision !== 'save') {
+        setStatus('保存已取消，内存中的内容仍然保留', true);
+        return false;
+      }
+
+      externalDiskDocument = null;
+      saved = await writeCurrentDocument({
+        saveAs: false,
+        expectedMtimeMs: null,
+        force: true
+      });
+    }
 
     if (!saved) return false;
     const latestContent = editor?.getValue() ?? state.content;
@@ -1298,7 +1661,8 @@ async function saveDocument(saveAs = false) {
     state = markDocumentSaved(state, saved, latestContent);
     currentRecoveryId = createRecoveryId();
     externalDiskDocument = null;
-    refreshDocumentChrome();
+    resolveImageCache.clear();
+    refreshDocumentChrome({ immediateCounts: true });
     await loadRecentDocuments();
     await clearRecoveryById(previousRecoveryId, '文件已保存，但恢复草稿清理失败');
     if (state.dirty) {
@@ -1351,7 +1715,7 @@ async function exportHtml() {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(title)}</title>
 <style>
-:root{color-scheme:light dark}body{max-width:760px;margin:56px auto;padding:0 28px;font:18px/1.75 Georgia,"Noto Serif SC",serif;color:#29241f;background:#fbf8f1}h1,h2,h3,h4{line-height:1.3}pre{overflow:auto;padding:18px;border-radius:8px;background:#f0eae0}code{font-family:Consolas,monospace}blockquote{margin-left:0;padding-left:18px;border-left:3px solid #b9772d;color:#5e554c}table{border-collapse:collapse;width:100%}th,td{border:1px solid #d8cfc2;padding:8px 12px;text-align:left}img{max-width:100%;height:auto}
+:root{color-scheme:light dark}body{max-width:760px;margin:56px auto;padding:0 28px;font:18px/1.75 Georgia,"Noto Serif SC",serif;color:#29241f;background:#fdfcf9}h1,h2,h3,h4{line-height:1.3}pre{overflow:auto;padding:18px;border:1px solid #d8cfc2;border-radius:9px;background:#f1eadf;font:13px/1.7 Consolas,monospace}code{font-family:Consolas,monospace}pre code{background:transparent}.hljs-keyword,.hljs-selector-tag,.hljs-literal{color:#8c4f82}.hljs-string,.hljs-attr{color:#4f745b}.hljs-number,.hljs-symbol{color:#a35f25}.hljs-title,.hljs-function{color:#386c87}.hljs-comment,.hljs-quote{color:#8a7e6e;font-style:italic}blockquote{margin-left:0;padding-left:18px;border-left:3px solid #b9772d;color:#5e554c}table{border-collapse:collapse;width:100%}th,td{border:1px solid #d8cfc2;padding:8px 12px;text-align:left}th{background:#f1eadf}img{max-width:100%;height:auto}.task-list-item{list-style:none}.task-list-item input{margin:0 .5em 0 -1.3em;accent-color:#b45309}
 </style>
 </head>
 <body>
@@ -1404,8 +1768,14 @@ async function initializeRecovery() {
   }
 }
 
+function selectedRecoveryEntry() {
+  const select = document.querySelector('#recovery-select');
+  const index = Number(select?.value);
+  return recoveryEntries[Number.isInteger(index) ? index : 0] ?? null;
+}
+
 async function restoreNextRecovery() {
-  const entry = recoveryEntries[0];
+  const entry = selectedRecoveryEntry();
   if (!entry) return false;
   const transition = await prepareDocumentTransition();
   if (!transition.allowed) return false;
@@ -1454,11 +1824,11 @@ async function restoreNextRecovery() {
 }
 
 async function discardNextRecovery() {
-  const entry = recoveryEntries[0];
+  const entry = selectedRecoveryEntry();
   if (!entry) return false;
   try {
     await desktop.recovery.clear(entry.id);
-    recoveryEntries = recoveryEntries.slice(1);
+    recoveryEntries = recoveryEntries.filter((item) => item.id !== entry.id);
     showRecoveryWarning();
     setStatus('已丢弃恢复草稿');
     return true;
@@ -1536,25 +1906,26 @@ function keepCurrentExternalVersion() {
 }
 
 const commandDefinitions = [
-  { id: 'new-document', label: '新建文档', hint: 'Ctrl+N', run: newDocument },
-  { id: 'open-document', label: '打开 Markdown 文档', hint: 'Ctrl+O', run: openDocumentFromDialog },
-  { id: 'save-document', label: '保存', hint: 'Ctrl+S', run: saveDocument },
-  { id: 'save-as', label: '另存为', hint: 'Ctrl+Shift+S', run: () => saveDocument(true) },
-  { id: 'export-html', label: '导出为 HTML', hint: '命令面板', run: exportHtml },
-  { id: 'instant-mode', label: '切换到即时模式', hint: 'Ctrl+Shift+1', run: () => setViewMode('instant') },
-  { id: 'source-mode', label: '切换到源码模式', hint: 'Ctrl+Shift+2', run: () => setViewMode('source') },
-  { id: 'split-mode', label: '切换到分栏模式', hint: 'Ctrl+Shift+3', run: () => setViewMode('split') },
-  { id: 'light-theme', label: '使用浅色主题', hint: '命令面板', run: () => applyTheme('light') || true },
-  { id: 'dark-theme', label: '使用深色主题', hint: '命令面板', run: () => applyTheme('dark') || true },
-  { id: 'toggle-theme', label: '切换浅色 / 深色主题', hint: 'Ctrl+Shift+T', run: toggleTheme },
-  { id: 'toggle-focus', label: '专注模式', hint: 'F11', run: toggleFocus },
-  { id: 'toggle-typewriter', label: '打字机模式', hint: '命令面板', run: toggleTypewriter },
-  { id: 'bold', label: '加粗', hint: 'Ctrl+B', run: () => wrapSelection(editor?.view, '**', '粗体') },
-  { id: 'italic', label: '斜体', hint: 'Ctrl+I', run: () => wrapSelection(editor?.view, '*', '斜体') },
-  { id: 'link', label: '插入链接', hint: 'Ctrl+K', run: () => insertLink(editor?.view) },
-  { id: 'task', label: '切换任务列表', hint: '命令面板', run: () => toggleTaskAtCursor(editor?.view) },
-  { id: 'find', label: '在当前文档中查找', hint: 'Ctrl+F', run: () => editor && openSearchPanel(editor.view) },
-  { id: 'show-about', label: '关于 FuckTypora', hint: '命令面板', run: showAbout }
+  { id: 'new-document', group: '文件', label: '新建文档', hint: 'Ctrl+N', run: newDocument },
+  { id: 'open-document', group: '文件', label: '打开 Markdown 文档', hint: 'Ctrl+O', run: openDocumentFromDialog },
+  { id: 'save-document', group: '文件', label: '保存', hint: 'Ctrl+S', run: saveDocument },
+  { id: 'save-as', group: '文件', label: '另存为', hint: 'Ctrl+Shift+S', run: () => saveDocument(true) },
+  { id: 'export-html', group: '文件', label: '导出为 HTML', hint: 'Ctrl+Shift+E', run: exportHtml },
+  { id: 'instant-mode', group: '视图', label: '切换到即时模式', hint: 'Ctrl+Shift+1', run: () => setViewMode('instant') },
+  { id: 'source-mode', group: '视图', label: '切换到源码模式', hint: 'Ctrl+Shift+2', run: () => setViewMode('source') },
+  { id: 'split-mode', group: '视图', label: '切换到分栏模式', hint: 'Ctrl+Shift+3', run: () => setViewMode('split') },
+  { id: 'light-theme', group: '视图', label: '使用浅色主题', hint: '', run: () => applyTheme('light') || true },
+  { id: 'dark-theme', group: '视图', label: '使用深色主题', hint: '', run: () => applyTheme('dark') || true },
+  { id: 'toggle-theme', group: '视图', label: '切换浅色 / 深色主题', hint: 'Ctrl+Shift+T', run: toggleTheme },
+  { id: 'toggle-focus', group: '视图', label: '专注模式', hint: 'F11', run: toggleFocus },
+  { id: 'toggle-typewriter', group: '视图', label: '打字机模式', hint: '', run: toggleTypewriter },
+  { id: 'preferences', group: '视图', label: '外观偏好设置…', hint: 'Ctrl+,', run: openPreferences },
+  { id: 'bold', group: '编辑', label: '加粗', hint: 'Ctrl+B', run: () => wrapSelection(editor?.view, '**', '粗体') },
+  { id: 'italic', group: '编辑', label: '斜体', hint: 'Ctrl+I', run: () => wrapSelection(editor?.view, '*', '斜体') },
+  { id: 'link', group: '编辑', label: '插入链接', hint: 'Ctrl+K', run: () => insertLink(editor?.view) },
+  { id: 'task', group: '编辑', label: '切换任务列表', hint: '', run: () => toggleTaskAtCursor(editor?.view) },
+  { id: 'find', group: '编辑', label: '在当前文档中查找', hint: 'Ctrl+F', run: () => editor && openSearchPanel(editor.view) },
+  { id: 'show-about', group: '帮助', label: '关于 FuckTypora', hint: '', run: showAbout }
 ];
 
 function showAbout() {
@@ -1571,19 +1942,53 @@ async function runCommand(commandId) {
   return result !== false;
 }
 
+function commandButtons() {
+  return [...elements.commandList.querySelectorAll('[data-command-id]')];
+}
+
+function selectCommand(index) {
+  const buttons = commandButtons();
+  if (!buttons.length) {
+    commandSelectionIndex = -1;
+    return;
+  }
+  const next = Math.min(Math.max(index, 0), buttons.length - 1);
+  commandSelectionIndex = next;
+  buttons.forEach((button, buttonIndex) => {
+    const selected = buttonIndex === next;
+    button.classList.toggle('is-selected', selected);
+    button.setAttribute('aria-selected', String(selected));
+    if (selected) button.scrollIntoView?.({ block: 'nearest' });
+  });
+}
+
 function renderCommandList(query = '') {
   const normalized = query.trim().toLowerCase();
   const commands = commandDefinitions.filter((command) =>
-    `${command.label} ${command.id} ${command.hint}`.toLowerCase().includes(normalized)
+    `${command.group} ${command.label} ${command.id} ${command.hint}`
+      .toLowerCase()
+      .includes(normalized)
   );
   elements.commandList.replaceChildren();
 
+  let currentGroup = '';
   for (const command of commands) {
+    if (command.group !== currentGroup) {
+      currentGroup = command.group;
+      const heading = document.createElement('div');
+      heading.className = 'command-group-label';
+      heading.textContent = currentGroup;
+      elements.commandList.append(heading);
+    }
+
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'command-item';
     button.dataset.commandId = command.id;
-    button.innerHTML = `<span>${escapeHtml(command.label)}</span><kbd>${escapeHtml(command.hint)}</kbd>`;
+    button.setAttribute('role', 'option');
+    button.innerHTML = `<span>${escapeHtml(command.label)}</span>${
+      command.hint ? `<kbd>${escapeHtml(command.hint)}</kbd>` : ''
+    }`;
     elements.commandList.append(button);
   }
 
@@ -1592,7 +1997,11 @@ function renderCommandList(query = '') {
     empty.className = 'command-empty';
     empty.textContent = '没有匹配的命令';
     elements.commandList.append(empty);
+    commandSelectionIndex = -1;
+    return;
   }
+
+  selectCommand(0);
 }
 
 function openCommandPalette() {
@@ -1634,6 +2043,9 @@ function handleKeyboard(event) {
   else if (ctrl && event.code === 'KeyI') commandId = 'italic';
   else if (ctrl && event.code === 'KeyK') commandId = 'link';
   else if (ctrl && event.code === 'KeyF') commandId = 'find';
+  else if (ctrl && (event.code === 'Comma' || event.key === ',')) {
+    commandId = 'preferences';
+  }
 
   if (commandId === 'open-palette') {
     event.preventDefault();
@@ -1664,9 +2076,68 @@ function bindEvents() {
     passive: true
   });
   elements.preview.addEventListener('click', async (event) => {
+    const remoteImage = event.target.closest('img[data-remote-src]');
+    if (remoteImage) {
+      event.preventDefault();
+      const source = remoteImage.dataset.remoteSrc;
+      if (!source || !desktop?.system?.fetchImage) return;
+      remoteImage.classList.add('is-loading');
+      setStatus('正在加载远程图片…', true);
+      try {
+        const dataUrl = await desktop.system.fetchImage(source);
+        remoteImage.src = dataUrl;
+        remoteImage.removeAttribute('data-remote-src');
+        remoteImage.classList.remove('is-loading', 'remote-image-placeholder');
+        setStatus('远程图片已加载');
+      } catch (error) {
+        remoteImage.classList.remove('is-loading');
+        reportError('远程图片加载失败', error);
+      }
+      return;
+    }
+
+    const checkbox = event.target.closest('input.task-list-checkbox[data-task-line]');
+    if (checkbox && !checkbox.disabled && editor) {
+      event.preventDefault();
+      const number = Number(checkbox.dataset.taskLine);
+      if (!Number.isInteger(number) || number < 1 || number > editor.view.state.doc.lines) {
+        return;
+      }
+      const line = editor.view.state.doc.line(number);
+      const match = /\[([ xX])\]/u.exec(line.text);
+      if (!match) return;
+      const from = line.from + match.index + 1;
+      editor.view.dispatch({
+        changes: {
+          from,
+          to: from + 1,
+          insert: match[1].toLowerCase() === 'x' ? ' ' : 'x'
+        }
+      });
+      editor.view.focus();
+      return;
+    }
+
     const anchor = event.target.closest('a[href]');
     if (!anchor) return;
     event.preventDefault();
+
+    const rawHref = anchor.getAttribute('href') || '';
+    if (rawHref.startsWith('#')) {
+      let id = rawHref.slice(1);
+      try {
+        id = decodeURIComponent(id);
+      } catch {
+        // Keep the raw fragment when it is not valid percent-encoding.
+      }
+      const target =
+        [...elements.preview.querySelectorAll('[id]')].find(
+          (element) => element.id === id
+        ) || document.getElementById(id);
+      target?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      return;
+    }
+
     try {
       await desktop.system.openExternal(anchor.href);
     } catch (error) {
@@ -1675,6 +2146,19 @@ function bindEvents() {
   });
 
   root.addEventListener('click', async (event) => {
+    const prefAction = event.target.closest('[data-pref-action]');
+    if (prefAction) {
+      const action = prefAction.dataset.prefAction;
+      if (action === 'cancel') closePreferences();
+      else if (action === 'save') return;
+      else if (action === 'reset') {
+        elements.prefFontSize.value = String(DEFAULT_PREFERENCES.fontSize);
+        elements.prefMeasure.value = String(DEFAULT_PREFERENCES.measure);
+        elements.prefFont.value = DEFAULT_PREFERENCES.font;
+      }
+      return;
+    }
+
     const decision = event.target.closest('[data-decision]');
     if (decision) {
       finishDecision(decision.dataset.decision);
@@ -1795,15 +2279,45 @@ function bindEvents() {
     renderCommandList(elements.commandInput.value);
   });
   elements.commandInput.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter') {
+    const buttons = commandButtons();
+    if (!buttons.length) return;
+
+    if (event.key === 'ArrowDown') {
       event.preventDefault();
-      elements.commandList.querySelector('[data-command-id]')?.click();
+      selectCommand(commandSelectionIndex + 1);
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      selectCommand(commandSelectionIndex - 1);
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      selectCommand(0);
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      selectCommand(buttons.length - 1);
+    } else if (event.key === 'Enter') {
+      event.preventDefault();
+      (buttons[commandSelectionIndex] ?? buttons[0]).click();
     }
+  });
+  elements.commandList.addEventListener('pointermove', (event) => {
+    const button = event.target.closest('[data-command-id]');
+    if (!button) return;
+    const buttons = commandButtons();
+    const index = buttons.indexOf(button);
+    if (index >= 0 && index !== commandSelectionIndex) selectCommand(index);
   });
 
   elements.decisionDialog.addEventListener('cancel', (event) => {
     event.preventDefault();
     finishDecision('cancel');
+  });
+  elements.preferences.addEventListener('cancel', (event) => {
+    event.preventDefault();
+    closePreferences();
+  });
+  elements.preferences.addEventListener('submit', (event) => {
+    event.preventDefault();
+    applyPreferencesFromForm();
   });
   window.addEventListener('keydown', handleKeyboard);
 
@@ -1823,9 +2337,20 @@ function bindEvents() {
   window.addEventListener('drop', async (event) => {
     event.preventDefault();
     elements.dropOverlay.classList.remove('is-visible');
-    const file = event.dataTransfer?.files?.[0];
-    if (!file || !desktop?.files?.pathForDroppedFile) return;
-    const filePath = desktop.files.pathForDroppedFile(file);
+    const files = [...(event.dataTransfer?.files ?? [])];
+    if (!files.length || !desktop?.files?.pathForDroppedFile) return;
+
+    const imageFiles = files.filter(
+      (file) =>
+        file.type?.startsWith('image/') ||
+        IMAGE_FILE_PATTERN.test(file.name || '')
+    );
+    if (imageFiles.length) {
+      await insertDroppedImages(imageFiles);
+      return;
+    }
+
+    const filePath = desktop.files.pathForDroppedFile(files[0]);
     if (filePath) await openDocumentAtPath(filePath);
   });
 
@@ -1890,6 +2415,7 @@ async function initialize() {
     // Storage failures keep the default files tab.
   }
 
+  applyPreferences(readStoredPreferences());
   syncResponsiveSidebar();
   narrowLayoutQuery.addEventListener('change', syncResponsiveSidebar);
   initializeEditor();

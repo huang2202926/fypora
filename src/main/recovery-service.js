@@ -1,6 +1,10 @@
 import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+export const MAX_RECOVERY_BYTES = 5 * 1024 * 1024;
+export const MAX_RECOVERY_ENTRIES = 50;
+export const MAX_RECOVERY_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+
 const SAFE_ID = /^[a-zA-Z0-9_-]+$/;
 
 function sanitizeId(value) {
@@ -19,6 +23,9 @@ function normalizeEntry(entry) {
 
   const id = sanitizeId(entry.id);
   if (!id || !SAFE_ID.test(id)) {
+    return null;
+  }
+  if (Buffer.byteLength(entry.content, 'utf8') > MAX_RECOVERY_BYTES) {
     return null;
   }
 
@@ -43,6 +50,13 @@ export class RecoveryService {
   }
 
   async write(entry) {
+    if (
+      entry &&
+      typeof entry.content === 'string' &&
+      Buffer.byteLength(entry.content, 'utf8') > MAX_RECOVERY_BYTES
+    ) {
+      throw new RangeError('The recovery draft is larger than 5 MB.');
+    }
     const normalized = normalizeEntry(entry);
     if (!normalized) {
       throw new TypeError('A valid recovery id, content and timestamp are required.');
@@ -69,19 +83,41 @@ export class RecoveryService {
     }
 
     const entries = [];
+    const cutoff = Date.now() - MAX_RECOVERY_AGE_MS;
+    const expired = [];
+    const damaged = [];
+
     for (const name of names.filter((item) => item.endsWith('.json'))) {
       try {
         const raw = await readFile(join(this.directory, name), 'utf8');
         const normalized = normalizeEntry(JSON.parse(raw));
-        if (normalized) {
+        if (!normalized) {
+          damaged.push(name);
+        } else if (normalized.updatedAt < cutoff) {
+          expired.push(name);
+        } else {
           entries.push(normalized);
         }
       } catch {
         // A damaged draft must not prevent other recoverable drafts from loading.
+        damaged.push(name);
       }
     }
 
-    return entries.sort((left, right) => right.updatedAt - left.updatedAt);
+    const sorted = entries.sort(
+      (left, right) => right.updatedAt - left.updatedAt
+    );
+    const stale = sorted.splice(MAX_RECOVERY_ENTRIES);
+
+    await Promise.all(
+      [...expired, ...stale.map((entry) => `${entry.id}.json`), ...damaged]
+        .filter((name) => name.endsWith('.json'))
+        .map((name) =>
+          rm(join(this.directory, name), { force: true }).catch(() => {})
+        )
+    );
+
+    return sorted;
   }
 
   async clear(id) {

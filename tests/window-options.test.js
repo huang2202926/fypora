@@ -10,11 +10,11 @@ describe('main window options', () => {
 
     expect(options.titleBarStyle).toBe('hidden');
     expect(options.titleBarOverlay).toEqual({
-      color: '#f7f2e8',
+      color: '#fdfcf9',
       symbolColor: '#443f39',
       height: 58
     });
-    expect(options.backgroundColor).toBe('#f7f2e8');
+    expect(options.backgroundColor).toBe('#fdfcf9');
   });
 
   it('keeps the renderer isolated and sandboxed', () => {

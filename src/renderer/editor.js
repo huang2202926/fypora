@@ -100,7 +100,8 @@ export function createEditor({
   initialValue = '',
   onChange = () => {},
   onSelectionChange = () => {},
-  onSave = () => {}
+  onSave = () => {},
+  resolveImageSource = null
 }) {
   const mount = typeof parent === 'string' ? document.querySelector(parent) : parent;
   if (!mount) throw new Error('Editor mount element was not found');
@@ -138,7 +139,7 @@ export function createEditor({
       onChange(update.state.doc.toString());
     }
     if (update.selectionSet || update.docChanged) {
-      onSelectionChange(update.state.selection.main);
+      onSelectionChange(update.state.selection.main, update.docChanged);
     }
   });
 
@@ -160,7 +161,12 @@ export function createEditor({
         updateListener,
         editorTheme,
         instantPreviewTheme,
-        instantCompartment.of(createInstantPreview({ getMode: () => mode })),
+        instantCompartment.of(
+          createInstantPreview({
+            getMode: () => mode,
+            resolveImageSource
+          })
+        ),
         modeCompartment.of(modeExtensions(mode))
       ]
     });
@@ -190,7 +196,10 @@ export function createEditor({
         effects: [
           modeCompartment.reconfigure(modeExtensions(mode)),
           instantCompartment.reconfigure(
-            createInstantPreview({ getMode: () => mode })
+            createInstantPreview({
+              getMode: () => mode,
+              resolveImageSource
+            })
           )
         ]
       });

@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   FileService,
+  MAX_DOCUMENT_BYTES,
+  atomicWriteFile,
   decodeMarkdown,
   encodeMarkdown,
   normalizeRecentFiles
@@ -173,6 +175,85 @@ describe('FileService', () => {
     );
   });
 
+  it('saves pasted image data into a sibling assets directory', async () => {
+    const directory = await createTemporaryDirectory();
+    const documentPath = join(directory, 'note.md');
+    const service = new FileService({
+      userDataPath: join(directory, 'user-data'),
+      now: () => Date.UTC(2026, 10, 29, 4, 30, 5, 123),
+      dialog: {
+        showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
+        showSaveDialog: async () => ({ canceled: true, filePath: undefined })
+      }
+    });
+
+    const image = await service.saveImage(
+      documentPath,
+      Buffer.from([0x89, 0x50, 0x4e, 0x47]),
+      'png'
+    );
+
+    expect(image.markdownPath).toMatch(/^assets\/image-20261129-.*\.png$/);
+    expect(await readFile(image.path)).toEqual(
+      Buffer.from([0x89, 0x50, 0x4e, 0x47])
+    );
+  });
+
+  it('copies a dropped image and refuses unsupported image inputs', async () => {
+    const directory = await createTemporaryDirectory();
+    const documentPath = join(directory, 'note.md');
+    const sourcePath = join(directory, 'photo.JPG');
+    await writeFile(sourcePath, Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
+    const service = new FileService({
+      userDataPath: join(directory, 'user-data'),
+      dialog: {
+        showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
+        showSaveDialog: async () => ({ canceled: true, filePath: undefined })
+      }
+    });
+
+    const image = await service.importImage(documentPath, sourcePath);
+    expect(image.markdownPath).toMatch(/^assets\/image-.*\.jpg$/);
+    expect(await readFile(image.path)).toEqual(
+      Buffer.from([0xff, 0xd8, 0xff, 0xd9])
+    );
+
+    await expect(
+      service.saveImage(documentPath, Buffer.alloc(0), 'png')
+    ).rejects.toThrow(/non-empty/);
+    await expect(
+      service.saveImage(documentPath, Buffer.from('x'), 'exe')
+    ).rejects.toThrow(/Unsupported image/);
+    await expect(
+      service.importImage(documentPath, join(directory, 'payload.exe'))
+    ).rejects.toThrow(/local image/i);
+  });
+
+  it('accepts only image data URLs and image file URLs from resolveImage', async () => {
+    const directory = await createTemporaryDirectory();
+    const service = new FileService({
+      userDataPath: join(directory, 'user-data'),
+      dialog: {
+        showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
+        showSaveDialog: async () => ({ canceled: true, filePath: undefined })
+      }
+    });
+    const documentPath = join(directory, 'note.md');
+
+    expect(
+      service.resolveImage(documentPath, 'data:image/png;base64,AA==')
+    ).toBe('data:image/png;base64,AA==');
+    expect(service.resolveImage(documentPath, 'data:text/html,<b>x</b>')).toBe(
+      ''
+    );
+    expect(service.resolveImage(documentPath, 'file:///C:/Windows/notepad.exe')).toBe(
+      ''
+    );
+    expect(
+      service.resolveImage(documentPath, 'file:///C:/notes/cover.png')
+    ).toMatch(/^file:\/\/\/C:\/notes\/cover\.png$/i);
+  });
+
   it('resolves relative preview images without refreshing recent files', async () => {
     const directory = await createTemporaryDirectory();
     const documentPath = join(directory, 'note.md');
@@ -278,5 +359,95 @@ describe('FileService', () => {
 
     expect(saved.path).toBe(`${targetPath}.md`);
     expect(await readFile(`${targetPath}.md`, 'utf8')).toBe('# 新文档');
+  });
+
+  it('rejects a missing or non-string save payload before touching the file', async () => {
+    const directory = await createTemporaryDirectory();
+    const filePath = join(directory, 'note.md');
+    await writeFile(filePath, '原始内容', 'utf8');
+    const service = new FileService({
+      userDataPath: join(directory, 'user-data'),
+      dialog: {
+        showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
+        showSaveDialog: async () => ({ canceled: true, filePath: undefined })
+      }
+    });
+
+    await expect(service.save({ path: filePath })).rejects.toThrow(
+      /content must be a string/i
+    );
+    await expect(
+      service.save({ path: filePath, content: undefined })
+    ).rejects.toThrow(/content must be a string/i);
+    expect(await readFile(filePath, 'utf8')).toBe('原始内容');
+  });
+
+  it('refuses a stale save and writes only after an explicit force', async () => {
+    const directory = await createTemporaryDirectory();
+    const filePath = join(directory, 'note.md');
+    const service = new FileService({
+      userDataPath: join(directory, 'user-data'),
+      dialog: {
+        showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
+        showSaveDialog: async () => ({ canceled: true, filePath: undefined })
+      }
+    });
+
+    const first = await service.save({ path: filePath, content: 'v1' });
+    await writeFile(filePath, '外部版本', 'utf8');
+
+    await expect(
+      service.save({
+        path: filePath,
+        content: 'v2',
+        expectedMtimeMs: first.mtimeMs
+      })
+    ).rejects.toThrow(/FT_STALE_FILE/);
+    expect(await readFile(filePath, 'utf8')).toBe('外部版本');
+
+    await service.save({
+      path: filePath,
+      content: 'v2',
+      expectedMtimeMs: first.mtimeMs,
+      force: true
+    });
+    expect(await readFile(filePath, 'utf8')).toBe('v2');
+  });
+
+  it('rejects documents above the 10 MB opening limit before decoding them', async () => {
+    const directory = await createTemporaryDirectory();
+    const filePath = join(directory, 'huge.txt');
+    await writeFile(filePath, Buffer.alloc(MAX_DOCUMENT_BYTES + 1, 0x61));
+    const service = new FileService({
+      userDataPath: join(directory, 'user-data'),
+      dialog: {
+        showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
+        showSaveDialog: async () => ({ canceled: true, filePath: undefined })
+      }
+    });
+
+    await expect(service.openPath(filePath)).rejects.toThrow(
+      /FT_FILE_TOO_LARGE/
+    );
+  });
+
+  it('flushes and closes the temporary file before replacing the target', async () => {
+    const calls = [];
+    const handle = {
+      writeFile: async () => calls.push('write'),
+      sync: async () => calls.push('sync'),
+      close: async () => calls.push('close')
+    };
+
+    await atomicWriteFile('C:\notes\note.md', Buffer.from('data'), {
+      open: async () => {
+        calls.push('open');
+        return handle;
+      },
+      replace: async () => calls.push('replace'),
+      remove: async () => calls.push('remove')
+    });
+
+    expect(calls).toEqual(['open', 'write', 'sync', 'close', 'replace']);
   });
 });

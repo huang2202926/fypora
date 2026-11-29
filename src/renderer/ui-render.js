@@ -5,6 +5,28 @@ export function createPlainTextElement(tagName, value, className = '') {
   return element;
 }
 
+export function getParentDirectory(filePath) {
+  const value = String(filePath ?? '').replace(/[\\/]+$/, '');
+  const separatorIndex = Math.max(
+    value.lastIndexOf('\\'),
+    value.lastIndexOf('/')
+  );
+  if (separatorIndex < 0) return '';
+  if (separatorIndex === 0) return value.slice(0, 1);
+  if (separatorIndex === 2 && /^[A-Za-z]:/.test(value)) {
+    return value.slice(0, 3);
+  }
+  return value.slice(0, separatorIndex);
+}
+
+export function getCompactDirectory(filePath) {
+  const parent = getParentDirectory(filePath);
+  if (!parent) return '';
+  const parts = parent.split(/[\\/]+/).filter(Boolean);
+  if (parts.length <= 2) return parent;
+  return `…\\${parts.slice(-2).join('\\')}`;
+}
+
 export function renderRecentList(
   container,
   entries,
@@ -38,7 +60,21 @@ export function renderRecentList(
       open.append(iconHost);
     }
 
-    open.append(createPlainTextElement('span', entry.name, 'recent-name'));
+    const meta = document.createElement('span');
+    meta.className = 'recent-meta';
+    meta.append(createPlainTextElement('span', entry.name, 'recent-name'));
+
+    const parentDirectory = getParentDirectory(entry.path);
+    if (parentDirectory) {
+      const directory = createPlainTextElement(
+        'span',
+        getCompactDirectory(entry.path),
+        'recent-dir'
+      );
+      directory.title = parentDirectory;
+      meta.append(directory);
+    }
+    open.append(meta);
 
     const remove = document.createElement('button');
     remove.type = 'button';

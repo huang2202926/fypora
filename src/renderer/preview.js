@@ -4,6 +4,64 @@ import MarkdownIt from 'markdown-it';
 
 const TASK_ITEM_PATTERN = /^\[([ xX])\]\s+/;
 
+const HTML_ESCAPES = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;'
+};
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"]/gu, (character) => HTML_ESCAPES[character]);
+}
+
+// GitHub-style heading slug: lowercase, whitespace to hyphens, drop
+// punctuation/symbols while keeping letters (including CJK), marks and digits.
+function slugifyHeading(text) {
+  return String(text)
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\p{M}\s_-]/gu, '')
+    .replace(/\s+/gu, '-');
+}
+
+function headingText(token) {
+  return (token?.children ?? [])
+    .map((child) => {
+      if (child.type === 'text' || child.type === 'code_inline') {
+        return child.content;
+      }
+      if (child.type === 'image') {
+        return child.content;
+      }
+      if (child.type === 'softbreak' || child.type === 'hardbreak') {
+        return ' ';
+      }
+      return '';
+    })
+    .join('');
+}
+
+function addHeadingIds(tokens) {
+  const used = new Set();
+
+  tokens.forEach((token, index) => {
+    if (token.type !== 'heading_open') {
+      return;
+    }
+
+    const base = slugifyHeading(headingText(tokens[index + 1])) || 'section';
+    let slug = base;
+    let suffix = 1;
+    while (used.has(slug)) {
+      slug = `${base}-${suffix}`;
+      suffix += 1;
+    }
+    used.add(slug);
+    token.attrSet('id', slug);
+  });
+}
+
 function addTaskListSupport(markdown) {
   const defaultListItemOpen =
     markdown.renderer.rules.list_item_open ||
@@ -58,7 +116,12 @@ function addTaskListSupport(markdown) {
 
     const checked = token.meta.taskChecked;
     const label = checked ? '已完成' : '未完成';
-    return `<li class="task-list-item"><input class="task-list-checkbox" type="checkbox" disabled aria-label="${label}"${
+    const line =
+      env?.interactiveTasks && Number.isInteger(token.map?.[0])
+        ? ` data-task-line="${token.map[0] + 1}"`
+        : '';
+    const disabled = env?.interactiveTasks ? '' : ' disabled';
+    return `<li class="task-list-item"><input class="task-list-checkbox" type="checkbox"${disabled}${line} aria-label="${label}"${
       checked ? ' checked' : ''
     }>`;
   };
@@ -72,12 +135,19 @@ const markdown = new MarkdownIt({
     const highlighted =
       language && hljs.getLanguage(language)
         ? hljs.highlight(code, { language, ignoreIllegals: true }).value
-        : hljs.highlightAuto(code).value;
+        : escapeHtml(code);
     return `<pre class="hljs"><code>${highlighted}</code></pre>`;
   }
 });
 
 addTaskListSupport(markdown);
+
+markdown.core.ruler.after('inline', 'fucktypora-heading-ids', (state) => {
+  addHeadingIds(state.tokens);
+});
+
+const BLOCKED_IMAGE_PIXEL =
+  'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 
 const defaultImageRenderer =
   markdown.renderer.rules.image ||
@@ -87,9 +157,15 @@ const defaultImageRenderer =
 markdown.renderer.rules.image = (tokens, index, options, env, renderer) => {
   const token = tokens[index];
   const sourceIndex = token.attrIndex('src');
-  if (sourceIndex >= 0 && typeof env?.resolveImageSrc === 'function') {
+  if (sourceIndex >= 0) {
     const originalSource = token.attrs[sourceIndex][1];
-    token.attrs[sourceIndex][1] = String(env.resolveImageSrc(originalSource));
+    if (env?.blockRemoteImages && /^https?:/iu.test(originalSource)) {
+      token.attrs[sourceIndex][1] = BLOCKED_IMAGE_PIXEL;
+      token.attrSet('data-remote-src', originalSource);
+      token.attrJoin('class', 'remote-image-placeholder');
+    } else if (typeof env?.resolveImageSrc === 'function') {
+      token.attrs[sourceIndex][1] = String(env.resolveImageSrc(originalSource));
+    }
   }
   return defaultImageRenderer(tokens, index, options, env, renderer);
 };
@@ -210,7 +286,10 @@ function removeUnsafeSourceMarkup(source) {
       }
 
       return part
-        .replace(/<[^>]*>/gu, '')
+        // Strip real HTML tags, but not angle-bracket autolinks such as
+        // <https://example.com>; after the tag name those must continue with
+        // whitespace, "/" or ">".
+        .replace(/<\/?[a-z][a-z0-9-]*(?:\s[^>]*)?\/?>/giu, '')
         .replace(
           /(!?)\[([^\]]*)\]\(\s*(?:javascript|data|vbscript):[^)]*\)/giu,
           '$2'
@@ -221,16 +300,20 @@ function removeUnsafeSourceMarkup(source) {
 
 export function renderMarkdown(source, options = {}) {
   const html = removeUnsafeSourceMarkup(String(source ?? ''));
-  const env = { resolveImageSrc: options.resolveImageSrc };
+  const env = {
+    resolveImageSrc: options.resolveImageSrc,
+    blockRemoteImages: Boolean(options.blockRemoteImages),
+    interactiveTasks: Boolean(options.lineAnchors)
+  };
   const tokens = markdown.parse(html, env);
 
   // data-line and data-align exist to drive the split preview (scroll sync and
   // column alignment); the exported HTML stays free of these markers.
-  const allowedAttributes = [];
+  const allowedAttributes = ['data-remote-src', 'id'];
   if (options.lineAnchors) {
     decorateTableAlignment(tokens);
     addLineAnchors(tokens);
-    allowedAttributes.push('data-line', 'data-align');
+    allowedAttributes.push('data-line', 'data-align', 'data-task-line');
   }
 
   return purifier.sanitize(

@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { FileService } from './file-service.js';
@@ -20,6 +21,7 @@ function senderIsWindow(event, getWindow) {
 export function registerIpcHandlers({
   ipcMain,
   app,
+  clipboard,
   dialog,
   shell,
   getWindow,
@@ -71,6 +73,20 @@ export function registerIpcHandlers({
   handle('file:resolve-image', (documentPath, source) =>
     fileService.resolveImage(documentPath, source)
   );
+  handle('file:save-clipboard-image', async (documentPath) => {
+    if (!clipboard?.readImage) {
+      throw new Error('Clipboard access is unavailable.');
+    }
+    const image = clipboard.readImage();
+    if (image.isEmpty()) {
+      throw new Error('剪贴板中没有图片。');
+    }
+    return fileService.saveImage(documentPath, image.toPNG(), 'png');
+  });
+  handle('file:import-image', (documentPath, sourcePath) =>
+    fileService.importImage(documentPath, sourcePath)
+  );
+
   handle('file:export-html', async ({ html, defaultPath = '未命名.html' } = {}) => {
     if (typeof html !== 'string' || !html.trim()) {
       throw new TypeError('HTML content is required.');
@@ -100,6 +116,28 @@ export function registerIpcHandlers({
   handle('recovery:write', (entry) => recoveryService.write(entry));
   handle('recovery:list', () => recoveryService.list());
   handle('recovery:clear', (id) => recoveryService.clear(id));
+
+  handle('system:fetch-image', async (url) => {
+    if (!isSafeExternalUrl(url)) {
+      throw new Error('Only HTTP and HTTPS images can be loaded.');
+    }
+    const response = await fetch(url, { redirect: 'follow' });
+    if (!response.ok) {
+      throw new Error(`Remote image request failed with HTTP ${response.status}.`);
+    }
+    const type = String(response.headers.get('content-type') || '')
+      .split(';')[0]
+      .trim()
+      .toLowerCase();
+    if (!type.startsWith('image/')) {
+      throw new Error('The remote resource is not an image.');
+    }
+    const buffer = Buffer.from(await response.arrayBuffer());
+    if (buffer.length > 10 * 1024 * 1024) {
+      throw new Error('The remote image is larger than 10 MB.');
+    }
+    return `data:${type};base64,${buffer.toString('base64')}`;
+  });
 
   handle('system:open-external', async (url) => {
     if (!isSafeExternalUrl(url)) {

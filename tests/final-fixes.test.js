@@ -122,6 +122,24 @@ describe('final data-integrity fixes', () => {
     expect(await readFile(filePath, 'utf8')).toBe('你好');
   });
 
+  it('prefers Big5 when the same bytes also decode as gb18030', () => {
+    // "你好" in Big5. gb18030 accepts these bytes too, but produces rare
+    // characters, so the common-character score must pick Big5.
+    const big5 = Buffer.from([0xa7, 0x41, 0xa6, 0x6e]);
+    const decoded = decodeMarkdownForConversion(big5);
+
+    expect(decoded.text).toBe('你好');
+    expect(decoded.encoding).toBe('big5');
+  });
+
+  it('keeps Latin-1 text instead of treating it as CJK legacy text', () => {
+    const latin = Buffer.from([0x63, 0x61, 0x66, 0xe9]);
+    const decoded = decodeMarkdownForConversion(latin);
+
+    expect(decoded.text).toBe('café');
+    expect(decoded.encoding).toBe('windows-1252');
+  });
+
   it('prompts for an external conflict even before the user acknowledges it', () => {
     const state = loadDocument(createInitialState(), {
       path: 'C:\\notes\\conflict.md',

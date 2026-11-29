@@ -74,8 +74,11 @@ function isTableDelimiter(text) {
   );
 }
 
-function findTableBlocks(doc) {
+function findMarkdownBlocks(doc) {
   const blocks = [];
+  const images = [];
+  const fenceLines = new Set();
+  const codeLines = new Set();
   let fence = null;
   let lineNumber = 1;
 
@@ -85,6 +88,7 @@ function findTableBlocks(doc) {
 
     if (fenceMatch) {
       const marker = fenceMatch[1];
+      fenceLines.add(lineNumber);
       if (fence === null) {
         fence = { character: marker[0], length: marker.length };
       } else if (
@@ -98,6 +102,7 @@ function findTableBlocks(doc) {
     }
 
     if (fence !== null) {
+      codeLines.add(lineNumber);
       lineNumber += 1;
       continue;
     }
@@ -130,10 +135,21 @@ function findTableBlocks(doc) {
       }
     }
 
+    const image = IMAGE_LINE_PATTERN.exec(line.text);
+    if (image) {
+      images.push({
+        from: line.from,
+        to: line.to,
+        line: lineNumber,
+        alt: image[1],
+        source: image[2] ?? image[3]
+      });
+    }
+
     lineNumber += 1;
   }
 
-  return blocks;
+  return { tables: blocks, fenceLines, codeLines, images };
 }
 
 function tableLineMap(blocks) {
@@ -163,12 +179,16 @@ class TableBlocksCache {
     this.value = null;
   }
 
-  blocks() {
+  scan() {
     // An empty scan is still a scan, so a found-nothing result is cached too.
     if (!this.value) {
-      this.value = findTableBlocks(this.doc);
+      this.value = findMarkdownBlocks(this.doc);
     }
     return this.value;
+  }
+
+  blocks() {
+    return this.scan().tables;
   }
 }
 
@@ -185,7 +205,14 @@ export const tableBlocksField = StateField.define({
 
 export function instantTableBlocks(state) {
   const cache = state.field(tableBlocksField, false);
-  return cache ? cache.blocks() : findTableBlocks(state.doc);
+  return cache ? cache.blocks() : findMarkdownBlocks(state.doc).tables;
+}
+
+export function instantBlockScan(state) {
+  const cache = state.field(tableBlocksField, false);
+  return cache
+    ? cache.scan()
+    : findMarkdownBlocks(state.doc);
 }
 
 function tableRowLayout(text) {
@@ -373,32 +400,176 @@ function addInlineDecorations(decorations, line, selected) {
   }
 }
 
+class MarkdownImageWidget extends WidgetType {
+  constructor({ alt, source, resolveImageSource }) {
+    super();
+    this.alt = alt;
+    this.source = source;
+    this.resolveImageSource = resolveImageSource;
+  }
+
+  eq(other) {
+    return (
+      other instanceof MarkdownImageWidget &&
+      other.alt === this.alt &&
+      other.source === this.source
+    );
+  }
+
+  toDOM() {
+    const figure = document.createElement('figure');
+    figure.className = 'cm-md-image';
+
+    const image = document.createElement('img');
+    image.alt = this.alt;
+    image.loading = 'lazy';
+    image.draggable = false;
+    image.addEventListener('error', () => {
+      figure.classList.add('is-broken');
+    });
+    figure.append(image);
+
+    if (this.alt) {
+      const caption = document.createElement('figcaption');
+      caption.textContent = this.alt;
+      figure.append(caption);
+    }
+
+    Promise.resolve(
+      typeof this.resolveImageSource === 'function'
+        ? this.resolveImageSource(this.source)
+        : this.source
+    )
+      .then((resolved) => {
+        if (resolved) {
+          image.src = resolved;
+        } else {
+          figure.classList.add('is-broken');
+        }
+      })
+      .catch(() => {
+        figure.classList.add('is-broken');
+      });
+
+    return figure;
+  }
+}
+
+const IMAGE_LINE_PATTERN =
+  /^ {0,3}!\[([^\]]*)\]\(\s*(?:<([^>]+)>|([^)\s]+))(?:\s+"[^"]*")?\s*\)\s*$/u;
+
+class TaskCheckboxWidget extends WidgetType {
+  constructor({ checked, prefix, from, to }) {
+    super();
+    this.checked = checked;
+    this.prefix = prefix;
+    this.from = from;
+    this.to = to;
+  }
+
+  eq(other) {
+    return (
+      other instanceof TaskCheckboxWidget &&
+      other.checked === this.checked &&
+      other.prefix === this.prefix &&
+      other.from === this.from &&
+      other.to === this.to
+    );
+  }
+
+  toDOM(view) {
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.className = 'cm-md-task-checkbox';
+    input.checked = this.checked;
+    input.setAttribute(
+      'aria-label',
+      this.checked ? '标记为未完成' : '标记为已完成'
+    );
+    input.addEventListener('mousedown', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+    });
+    input.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const next = this.checked
+        ? this.prefix.replace(/\[[xX]\]/u, '[ ]')
+        : this.prefix.replace(/\[[ xX]\]/u, '[x]');
+      view.dispatch({
+        changes: { from: this.from, to: this.to, insert: next }
+      });
+      view.focus();
+    });
+    return input;
+  }
+
+  ignoreEvent() {
+    return true;
+  }
+}
+
+function listIndentWidth(whitespace) {
+  return String(whitespace ?? '').replace(/\t/gu, '    ').length;
+}
+
 function addListDecoration(decorations, line, selected) {
-  const task = line.text.match(/^(\s*)([-+*])(\s+)(\[[ xX]\])\s+/);
-  const unordered = task ? null : line.text.match(/^(\s*)([-+*])(\s+)/);
+  const task = line.text.match(/^([ \t]*)([-+*])([ \t]+)(\[[ xX]\](?:[ \t]+|$))/);
+  const unordered = task ? null : line.text.match(/^([ \t]*)([-+*])([ \t]+)/);
   const ordered = task || unordered
     ? null
-    : line.text.match(/^(\s*)(\d+[.)])(\s+)/);
+    : line.text.match(/^([ \t]*)(\d+[.)])([ \t]+)/);
   const match = task ?? unordered ?? ordered;
   if (!match) return;
 
+  const indent = listIndentWidth(match[1]);
   const marker = task
-    ? (task[4].toLowerCase() === '[x]' ? '☑' : '☐')
+    ? ''
     : unordered
       ? '•'
       : ordered[2];
-  addSyntax(
-    decorations,
-    line.from + match[1].length,
-    line.from + match[0].length,
-    selected
-  );
+  const markerStart = line.from + match[1].length;
+  const markerEnd = line.from + match[0].length;
+
+  if (task && !selected) {
+    decorations.push(
+      Decoration.replace({
+        widget: new TaskCheckboxWidget({
+          checked: task[4].toLowerCase().startsWith('[x]'),
+          prefix: match[0],
+          from: line.from,
+          to: markerEnd
+        })
+      }).range(line.from, markerEnd)
+    );
+  } else {
+    addSyntax(decorations, markerStart, markerEnd, selected);
+    if (!selected) {
+      addSyntax(decorations, line.from, markerStart, false);
+    }
+  }
+
   decorations.push(
     Decoration.line({
-      class: 'cm-md-list-item',
-      attributes: { 'data-list-marker': marker }
+      class: selected
+        ? 'cm-md-list-item cm-md-list-source'
+        : 'cm-md-list-item',
+      attributes: {
+        'data-list-marker': marker,
+        style: `--list-indent: ${selected ? 0 : indent}`
+      }
     }).range(line.from)
   );
+}
+
+function isThematicBreak(state, lineNumber, text) {
+  if (!/^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/u.test(text)) {
+    return false;
+  }
+  // "---" under a paragraph is a setext heading in Markdown, not a rule.
+  if (lineNumber <= 1) return true;
+  const previous = state.doc.line(lineNumber - 1).text;
+  return previous.trim() === '';
 }
 
 function offsetInSelectionRanges(state, from, to) {
@@ -407,37 +578,7 @@ function offsetInSelectionRanges(state, from, to) {
   );
 }
 
-function fencedCodeInfo(state, visibleFromLine, visibleToLine) {
-  const result = { codeLines: new Set(), fenceLines: new Set() };
-  let fence = '';
-
-  for (let lineNumber = 1; lineNumber < visibleFromLine; lineNumber += 1) {
-    const text = state.doc.line(lineNumber).text;
-    const match = text.match(/^\s*(```|~~~)/);
-    if (match) {
-      fence = fence ? '' : match[1];
-    }
-  }
-
-  for (let lineNumber = visibleFromLine; lineNumber <= visibleToLine; lineNumber += 1) {
-    const text = state.doc.line(lineNumber).text;
-    const match = text.match(/^\s*(```|~~~)/);
-    if (match) {
-      result.fenceLines.add(lineNumber);
-      if (!fence) {
-        fence = match[1];
-      } else if (match[1] === fence) {
-        fence = '';
-      }
-    } else if (fence) {
-      result.codeLines.add(lineNumber);
-    }
-  }
-
-  return result;
-}
-
-function buildDecorations(view, mode) {
+function buildDecorations(view, mode, resolveImageSource) {
   if (
     !shouldEnableInstantPreview({
       lineCount: view.state.doc.lines,
@@ -450,7 +591,8 @@ function buildDecorations(view, mode) {
 
   const decorations = [];
   const state = view.state;
-  const tableLines = tableLineMap(instantTableBlocks(state));
+  const blockScan = instantBlockScan(state);
+  const tableLines = tableLineMap(blockScan.tables);
   const ranges = view.visibleRanges.length
     ? view.visibleRanges
     : [{ from: 0, to: Math.min(state.doc.length, 1) }];
@@ -458,7 +600,6 @@ function buildDecorations(view, mode) {
   for (const range of ranges) {
     const fromLine = state.doc.lineAt(range.from).number;
     const toLine = state.doc.lineAt(Math.max(range.from, range.to - 1)).number;
-    const codeInfo = fencedCodeInfo(state, fromLine, toLine);
 
     for (let number = fromLine; number <= toLine; number += 1) {
       const line = state.doc.line(number);
@@ -485,14 +626,24 @@ function buildDecorations(view, mode) {
         decorations.push(Decoration.line({ class: 'cm-md-cursor-context' }).range(line.from));
       }
 
-      if (codeInfo.fenceLines.has(number)) {
+      if (blockScan.fenceLines.has(number)) {
         addSyntax(decorations, line.from, line.to, selected);
         decorations.push(codeLineDecoration.range(line.from));
         continue;
       }
 
-      if (codeInfo.codeLines.has(number)) {
+      if (blockScan.codeLines.has(number)) {
         decorations.push(codeLineDecoration.range(line.from));
+        continue;
+      }
+
+      if (isThematicBreak(state, number, line.text)) {
+        if (selected) {
+          decorations.push(Decoration.line({ class: 'cm-md-hr-source' }).range(line.from));
+        } else {
+          addSyntax(decorations, line.from, line.to, false);
+          decorations.push(Decoration.line({ class: 'cm-md-hr' }).range(line.from));
+        }
         continue;
       }
 
@@ -536,6 +687,60 @@ function instantBlockDecorations(getMode) {
         transaction.reconfigured
       ) {
         return buildBlockDecorations(transaction.state, getMode());
+      }
+      return decorations.map(transaction.changes);
+    },
+    provide: (field) => EditorView.decorations.from(field)
+  });
+}
+
+function buildImageDecorations(state, mode, resolveImageSource) {
+  if (
+    !shouldEnableInstantPreview({
+      lineCount: state.doc.lines,
+      length: state.doc.length,
+      mode
+    })
+  ) {
+    return Decoration.none;
+  }
+
+  const decorations = [];
+  for (const image of instantBlockScan(state).images) {
+    const line = state.doc.line(image.line);
+    if (offsetInSelectionRanges(state, line.from, line.to)) {
+      continue;
+    }
+    decorations.push(
+      Decoration.replace({
+        block: true,
+        widget: new MarkdownImageWidget({
+          alt: image.alt,
+          source: image.source,
+          resolveImageSource
+        })
+      }).range(line.from, line.to)
+    );
+  }
+  return Decoration.set(decorations);
+}
+
+function instantImageDecorations(getMode, resolveImageSource) {
+  return StateField.define({
+    create(state) {
+      return buildImageDecorations(state, getMode(), resolveImageSource);
+    },
+    update(decorations, transaction) {
+      if (
+        transaction.docChanged ||
+        transaction.selection !== undefined ||
+        transaction.reconfigured
+      ) {
+        return buildImageDecorations(
+          transaction.state,
+          getMode(),
+          resolveImageSource
+        );
       }
       return decorations.map(transaction.changes);
     },
@@ -593,7 +798,10 @@ function exitTableEditing(view, mode) {
   return true;
 }
 
-export function createInstantPreview({ getMode = () => 'instant' } = {}) {
+export function createInstantPreview({
+  getMode = () => 'instant',
+  resolveImageSource = null
+} = {}) {
   return [
     keymap.of([
       {
@@ -613,7 +821,7 @@ export function createInstantPreview({ getMode = () => 'instant' } = {}) {
     ViewPlugin.fromClass(
       class {
         constructor(view) {
-          this.decorations = buildDecorations(view, getMode());
+          this.decorations = buildDecorations(view, getMode(), resolveImageSource);
         }
 
         update(update) {
@@ -623,7 +831,11 @@ export function createInstantPreview({ getMode = () => 'instant' } = {}) {
             update.viewportChanged ||
             update.transactions.some((transaction) => transaction.reconfigured)
           ) {
-            this.decorations = buildDecorations(update.view, getMode());
+            this.decorations = buildDecorations(
+              update.view,
+              getMode(),
+              resolveImageSource
+            );
           }
         }
       },
@@ -632,7 +844,8 @@ export function createInstantPreview({ getMode = () => 'instant' } = {}) {
       }
     ),
     tableBlocksField,
-    instantBlockDecorations(getMode)
+    instantBlockDecorations(getMode),
+    instantImageDecorations(getMode, resolveImageSource)
   ];
 }
 

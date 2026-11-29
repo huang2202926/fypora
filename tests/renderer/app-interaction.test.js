@@ -21,6 +21,8 @@ function createDesktopMock() {
       peek: vi.fn(),
       toFileUrl: vi.fn(),
       resolveImage: vi.fn(),
+      saveClipboardImage: vi.fn(),
+      importImage: vi.fn(),
       exportHtml: vi.fn(),
       pathForDroppedFile: vi.fn()
     },
@@ -35,6 +37,7 @@ function createDesktopMock() {
       takePendingOpen: vi.fn(async () => null),
       resolveClose: vi.fn(),
       openExternal: vi.fn(),
+      fetchImage: vi.fn(),
       about: vi.fn()
     },
     events: {
@@ -242,6 +245,15 @@ describe('renderer application interactions', () => {
       addEventListener: vi.fn(),
       removeEventListener: vi.fn()
     }));
+    if (!HTMLDialogElement.prototype.showModal) {
+      HTMLDialogElement.prototype.showModal = function showModal() {
+        this.open = true;
+      };
+      HTMLDialogElement.prototype.close = function close() {
+        this.open = false;
+        this.dispatchEvent(new Event('close'));
+      };
+    }
   });
 
   afterEach(() => {
@@ -703,4 +715,383 @@ describe('renderer application interactions', () => {
       expect(view.pane.writes).toBe(paneWrites + 2);
     });
   });
+  it('navigates the command palette with the arrow keys', async () => {
+    await import('../../src/renderer/app.js');
+    const paletteButton = await vi.waitFor(() => {
+      const button = document.querySelector('[data-action="open-palette"]');
+      if (!button) throw new Error('Palette button not mounted');
+      return button;
+    });
+    await vi.waitFor(() => {
+      expect(window.fucktypora.files.recent).toHaveBeenCalled();
+    });
+
+    paletteButton.click();
+    const input = await vi.waitFor(() => {
+      const element = document.querySelector('#command-input');
+      if (!element) throw new Error('Command input not mounted');
+      return element;
+    });
+    const items = () =>
+      [...document.querySelectorAll('#command-list [data-command-id]')];
+    await vi.waitFor(() => expect(items().length).toBeGreaterThan(1));
+    expect(items()[0].classList.contains('is-selected')).toBe(true);
+
+    input.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })
+    );
+    expect(items()[1].classList.contains('is-selected')).toBe(true);
+
+    input.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })
+    );
+    await vi.waitFor(() => {
+      expect(window.fucktypora.files.open).toHaveBeenCalledOnce();
+    });
+  });
+
+  it('toggles a task checkbox from the rendered split preview', async () => {
+    window.fucktypora.files.open.mockResolvedValue({
+      path: 'C:\\notes\\tasks.md',
+      name: 'tasks.md',
+      content: '- [ ] 任务',
+      encoding: 'utf8',
+      bom: false,
+      mtimeMs: 10
+    });
+    await import('../../src/renderer/app.js');
+    const openButton = await vi.waitFor(() => {
+      const button = document.querySelector('[data-action="open-document"]');
+      if (!button) throw new Error('Open File button not mounted');
+      return button;
+    });
+    await vi.waitFor(() => {
+      expect(window.fucktypora.files.recent).toHaveBeenCalled();
+    });
+
+    openButton.click();
+    await vi.waitFor(() => {
+      expect(document.querySelector('.cm-content')?.textContent).toContain('任务');
+    });
+
+    document.querySelector('[data-mode="split"]')?.click();
+    const checkbox = await vi.waitFor(() => {
+      const element = document.querySelector('#preview-content input.task-list-checkbox');
+      if (!element) throw new Error('Preview checkbox not rendered');
+      return element;
+    });
+    expect(checkbox.disabled).toBe(false);
+
+    checkbox.click();
+
+    await vi.waitFor(() => {
+      expect(document.querySelector('.cm-content')?.textContent).toContain(
+        '- [x] 任务'
+      );
+    });
+  });
+
+  it('saves a pasted image into assets and inserts Markdown', async () => {
+    window.fucktypora.files.saveAs.mockResolvedValue({
+      path: 'C:\\notes\\note.md',
+      name: 'note.md',
+      content: '',
+      encoding: 'utf8',
+      bom: false,
+      mtimeMs: 20
+    });
+    window.fucktypora.files.saveClipboardImage.mockResolvedValue({
+      path: 'C:\\notes\\assets\\image-1.png',
+      markdownPath: 'assets/image-1.png'
+    });
+    await import('../../src/renderer/app.js');
+    const content = await vi.waitFor(() => {
+      const element = document.querySelector('.cm-content');
+      if (!element) throw new Error('Editor not mounted');
+      return element;
+    });
+    await vi.waitFor(() => {
+      expect(window.fucktypora.files.recent).toHaveBeenCalled();
+    });
+
+    const paste = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, 'clipboardData', {
+      value: {
+        items: [{ kind: 'file', type: 'image/png' }],
+        getData: () => ''
+      }
+    });
+    content.dispatchEvent(paste);
+
+    await vi.waitFor(() => {
+      expect(window.fucktypora.files.saveClipboardImage).toHaveBeenCalledWith(
+        'C:\\notes\\note.md'
+      );
+      expect(document.querySelector('.cm-content')?.textContent).toContain(
+        '![粘贴的图片](assets/image-1.png)'
+      );
+    });
+  });
+
+  it('imports a dropped image instead of trying to open it as a document', async () => {
+    window.fucktypora.files.saveAs.mockResolvedValue({
+      path: 'C:\\notes\\note.md',
+      name: 'note.md',
+      content: '',
+      encoding: 'utf8',
+      bom: false,
+      mtimeMs: 20
+    });
+    window.fucktypora.files.pathForDroppedFile.mockReturnValue(
+      'C:\\photos\\photo.png'
+    );
+    window.fucktypora.files.importImage.mockResolvedValue({
+      path: 'C:\\notes\\assets\\image-photo.png',
+      markdownPath: 'assets/image-photo.png'
+    });
+    await import('../../src/renderer/app.js');
+    await vi.waitFor(() => {
+      expect(window.fucktypora.files.recent).toHaveBeenCalled();
+    });
+
+    const file = new File([new Uint8Array([1, 2, 3])], 'photo.png', {
+      type: 'image/png'
+    });
+    const drop = new Event('drop', { bubbles: true, cancelable: true });
+    Object.defineProperty(drop, 'dataTransfer', {
+      value: { files: [file], types: ['Files'] }
+    });
+    window.dispatchEvent(drop);
+
+    await vi.waitFor(() => {
+      expect(window.fucktypora.files.importImage).toHaveBeenCalledWith(
+        'C:\\notes\\note.md',
+        'C:\\photos\\photo.png'
+      );
+      expect(document.querySelector('.cm-content')?.textContent).toContain(
+        '![photo](assets/image-photo.png)'
+      );
+    });
+  });
+
+  it('jumps to an in-document anchor instead of opening it externally', async () => {
+    window.fucktypora.files.open.mockResolvedValue({
+      path: 'C:\\notes\\anchors.md',
+      name: 'anchors.md',
+      content: '# 第一节\n\n[跳到第二节](#第二节)\n\n## 第二节',
+      encoding: 'utf8',
+      bom: false,
+      mtimeMs: 10
+    });
+    const originalScrollIntoView = Element.prototype.scrollIntoView;
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    try {
+      await import('../../src/renderer/app.js');
+      const openButton = await vi.waitFor(() => {
+        const button = document.querySelector('[data-action="open-document"]');
+        if (!button) throw new Error('Open File button not mounted');
+        return button;
+      });
+      await vi.waitFor(() => {
+        expect(window.fucktypora.files.recent).toHaveBeenCalled();
+      });
+      openButton.click();
+      await vi.waitFor(() => {
+        expect(document.querySelector('.cm-content')?.textContent).toContain('第一节');
+      });
+
+      document.querySelector('[data-mode="split"]')?.click();
+      const link = await vi.waitFor(() => {
+        const element = [...document.querySelectorAll('#preview-content a[href^="#"]')]
+          .find((anchor) =>
+            decodeURIComponent(anchor.getAttribute('href')).includes('第二节')
+          );
+        if (!element) throw new Error('Anchor link not rendered');
+        return element;
+      });
+      expect(
+        document.querySelector('#preview-content h2#第二节')
+      ).not.toBeNull();
+
+      link.click();
+
+      expect(window.fucktypora.system.openExternal).not.toHaveBeenCalled();
+      expect(scrollIntoView).toHaveBeenCalled();
+    } finally {
+      Element.prototype.scrollIntoView = originalScrollIntoView;
+    }
+  });
+
+  it('tells the reader when a large document disables instant rendering', async () => {
+    const content = Array.from(
+      { length: 5001 },
+      (_value, index) => `line ${index + 1}`
+    ).join('\n');
+    window.fucktypora.files.open.mockResolvedValue({
+      path: 'C:\\notes\\large.txt',
+      name: 'large.txt',
+      content,
+      encoding: 'utf8',
+      bom: false,
+      mtimeMs: 10
+    });
+    await import('../../src/renderer/app.js');
+    const openButton = await vi.waitFor(() => {
+      const button = document.querySelector('[data-action="open-document"]');
+      if (!button) throw new Error('Open File button not mounted');
+      return button;
+    });
+    await vi.waitFor(() => {
+      expect(window.fucktypora.files.recent).toHaveBeenCalled();
+    });
+
+    openButton.click();
+
+    await vi.waitFor(
+      () => {
+        expect(document.querySelector('#banner-stack')?.textContent).toContain(
+          '即时渲染已暂时关闭'
+        );
+      },
+      { timeout: 4000 }
+    );
+  });
+
+  it('applies and persists appearance preferences', async () => {
+    await import('../../src/renderer/app.js');
+    await vi.waitFor(() => {
+      expect(window.fucktypora.files.recent).toHaveBeenCalled();
+    });
+
+    document.querySelector('[data-action="open-palette"]').click();
+    const preferenceCommand = await vi.waitFor(() => {
+      const button = document.querySelector('[data-command-id="preferences"]');
+      if (!button) throw new Error('Preferences command not listed');
+      return button;
+    });
+    preferenceCommand.click();
+
+    const dialog = await vi.waitFor(() => {
+      const element = document.querySelector('#preferences-dialog');
+      if (!element?.open) throw new Error('Preferences dialog did not open');
+      return element;
+    });
+    document.querySelector('#pref-font-size').value = '20';
+    document.querySelector('#pref-measure').value = '820';
+    document.querySelector('#pref-font').value = 'sans';
+    dialog.querySelector('form').dispatchEvent(
+      new Event('submit', { bubbles: true, cancelable: true })
+    );
+
+    expect(
+      document.documentElement.style.getPropertyValue(
+        '--fucktypora-editor-font-size'
+      )
+    ).toBe('20px');
+    expect(
+      document.documentElement.style.getPropertyValue(
+        '--fucktypora-editor-measure'
+      )
+    ).toBe('820px');
+    expect(JSON.parse(localStorage.getItem('fucktypora-preferences'))).toEqual({
+      fontSize: 20,
+      measure: 820,
+      font: 'sans'
+    });
+  });
+
+  it('asks before overwriting a file changed on disk and retries with force', async () => {
+    window.fucktypora.files.save
+      .mockRejectedValueOnce(
+        new Error(
+          `Error invoking remote method 'file:save': Error: FT_STALE_FILE: changed`
+        )
+      )
+      .mockResolvedValueOnce({
+        path: 'C:\\notes\\opened.md',
+        name: 'opened.md',
+        content: '# 已打开文件',
+        encoding: 'utf8',
+        bom: false,
+        mtimeMs: 30
+      });
+    await import('../../src/renderer/app.js');
+    const openButton = await vi.waitFor(() => {
+      const button = document.querySelector('[data-action="open-document"]');
+      if (!button) throw new Error('Open button not mounted');
+      return button;
+    });
+    await vi.waitFor(() => {
+      expect(window.fucktypora.files.recent).toHaveBeenCalled();
+    });
+    openButton.click();
+    await vi.waitFor(() => {
+      expect(document.querySelector('#document-title')?.textContent).toBe('opened.md');
+    });
+
+    document.querySelector('[data-action="open-palette"]').click();
+    const saveCommand = await vi.waitFor(() => {
+      const button = document.querySelector('[data-command-id="save-document"]');
+      if (!button) throw new Error('Save command not listed');
+      return button;
+    });
+    saveCommand.click();
+
+    await vi.waitFor(() => {
+      expect(window.fucktypora.files.save).toHaveBeenCalledTimes(1);
+    });
+    const stalePrompt = await vi.waitFor(() => {
+      const title = document.querySelector('#decision-title');
+      if (!title?.textContent.includes('磁盘上的文件已改变')) {
+        throw new Error('Stale prompt not shown');
+      }
+      return title;
+    });
+    expect(stalePrompt).not.toBeNull();
+
+    document.querySelector('[data-decision="save"]').click();
+
+    await vi.waitFor(() => {
+      expect(window.fucktypora.files.save).toHaveBeenCalledTimes(2);
+    });
+    expect(window.fucktypora.files.save.mock.calls[1][0]).toMatchObject({
+      path: 'C:\\notes\\opened.md',
+      force: true
+    });
+  });
+
+  it('restores the recovery draft selected in the banner', async () => {
+    const now = Date.now();
+    window.fucktypora.recovery.list.mockResolvedValue([
+      { id: 'draft-a', title: '草稿 A', path: '', content: '# A', updatedAt: now },
+      {
+        id: 'draft-b',
+        title: '草稿 B',
+        path: '',
+        content: '# B',
+        updatedAt: now - 1000
+      }
+    ]);
+    await import('../../src/renderer/app.js');
+    const select = await vi.waitFor(() => {
+      const element = document.querySelector('#recovery-select');
+      if (!element) throw new Error('Recovery selector not rendered');
+      return element;
+    });
+    expect(select.options).toHaveLength(2);
+
+    select.value = '1';
+    document.querySelector('[data-action="restore-recovery"]').click();
+
+    await vi.waitFor(() => {
+      expect(document.querySelector('.cm-content')?.textContent).toContain('# B');
+    });
+    // Only one draft remains, so the selector collapses back to a plain banner.
+    expect(document.querySelector('#recovery-select')).toBeNull();
+    expect(document.querySelector('#banner-stack')?.textContent).toContain(
+      '发现上次未正常保存的草稿'
+    );
+  });
+
 });
