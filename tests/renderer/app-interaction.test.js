@@ -434,7 +434,8 @@ describe('renderer application interactions', () => {
 
     expect(editorPane.hidden).toBe(false);
     expect(previewPane.hidden).toBe(true);
-    expect(editorContent?.getAttribute('contenteditable')).toBe('true');
+    // Instant mode is a rendered preview until the reader double-clicks.
+    expect(editorContent?.getAttribute('contenteditable')).toBe('false');
     expect(editorContent?.textContent).toContain('已打开文件');
 
     document.querySelector('[data-mode="split"]').click();
@@ -452,6 +453,61 @@ describe('renderer application interactions', () => {
     document.querySelector('[data-mode="instant"]').click();
     expect(previewPane.hidden).toBe(true);
     expect(editorPane.hidden).toBe(false);
+    expect(editorContent?.getAttribute('contenteditable')).toBe('false');
+  });
+
+  it('enters instant editing only on double-click and exits with Escape', async () => {
+    await import('../../src/renderer/app.js');
+    const openButton = await vi.waitFor(() => {
+      const button = document.querySelector('[data-action="open-document"]');
+      if (!button) throw new Error('Open button not mounted');
+      return button;
+    });
+    await vi.waitFor(() => {
+      expect(window.fucktypora.files.recent).toHaveBeenCalled();
+    });
+    openButton.click();
+    await vi.waitFor(() => {
+      expect(document.querySelector('#document-title')?.textContent).toBe('opened.md');
+    });
+
+    const content = document.querySelector('.cm-content');
+    expect(content.getAttribute('contenteditable')).toBe('false');
+    content.click();
+    expect(content.getAttribute('contenteditable')).toBe('false');
+
+    const { EditorView } = await import('@codemirror/view');
+    const originalPosAtCoords = EditorView.prototype.posAtCoords;
+    EditorView.prototype.posAtCoords = () => 2;
+    try {
+      content.dispatchEvent(
+        new MouseEvent('dblclick', {
+          bubbles: true,
+          cancelable: true,
+          clientX: 10,
+          clientY: 10
+        })
+      );
+      expect(content.getAttribute('contenteditable')).toBe('true');
+      expect(document.querySelector('#editing-hint')?.textContent).toContain(
+        '编辑中'
+      );
+
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Escape',
+          code: 'Escape',
+          bubbles: true,
+          cancelable: true
+        })
+      );
+      expect(content.getAttribute('contenteditable')).toBe('false');
+      expect(document.querySelector('#editing-hint')?.textContent).toContain(
+        '双击'
+      );
+    } finally {
+      EditorView.prototype.posAtCoords = originalPosAtCoords;
+    }
   });
 
   it('jumps the editor and active outline when a heading is clicked', async () => {
@@ -827,9 +883,7 @@ describe('renderer application interactions', () => {
       expect(window.fucktypora.files.saveClipboardImage).toHaveBeenCalledWith(
         'C:\\notes\\note.md'
       );
-      expect(document.querySelector('.cm-content')?.textContent).toContain(
-        '![粘贴的图片](assets/image-1.png)'
-      );
+      expect(document.querySelector('.cm-md-image img')?.alt).toBe('粘贴的图片');
     });
   });
 
@@ -868,9 +922,7 @@ describe('renderer application interactions', () => {
         'C:\\notes\\note.md',
         'C:\\photos\\photo.png'
       );
-      expect(document.querySelector('.cm-content')?.textContent).toContain(
-        '![photo](assets/image-photo.png)'
-      );
+      expect(document.querySelector('.cm-md-image img')?.alt).toBe('photo');
     });
   });
 
@@ -1085,7 +1137,7 @@ describe('renderer application interactions', () => {
     document.querySelector('[data-action="restore-recovery"]').click();
 
     await vi.waitFor(() => {
-      expect(document.querySelector('.cm-content')?.textContent).toContain('# B');
+      expect(document.querySelector('.cm-content')?.textContent).toContain('B');
     });
     // Only one draft remains, so the selector collapses back to a plain banner.
     expect(document.querySelector('#recovery-select')).toBeNull();

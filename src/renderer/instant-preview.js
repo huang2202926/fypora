@@ -311,6 +311,7 @@ class TableSeparatorWidget extends WidgetType {
     separator.addEventListener('mousedown', (event) => {
       event.preventDefault();
       event.stopPropagation();
+      if (view.state.readOnly) return;
       view.dispatch({
         selection: { anchor: this.from },
         scrollIntoView: true
@@ -499,7 +500,7 @@ class TaskCheckboxWidget extends WidgetType {
       view.dispatch({
         changes: { from: this.from, to: this.to, insert: next }
       });
-      view.focus();
+      if (!view.state.readOnly) view.focus();
     });
     return input;
   }
@@ -603,7 +604,8 @@ function buildDecorations(view, mode, resolveImageSource) {
 
     for (let number = fromLine; number <= toLine; number += 1) {
       const line = state.doc.line(number);
-      const selected = offsetInSelectionRanges(state, line.from, line.to);
+      const selected =
+        !state.readOnly && offsetInSelectionRanges(state, line.from, line.to);
       const tableLine = tableLines.get(number);
 
       if (tableLine) {
@@ -708,7 +710,7 @@ function buildImageDecorations(state, mode, resolveImageSource) {
   const decorations = [];
   for (const image of instantBlockScan(state).images) {
     const line = state.doc.line(image.line);
-    if (offsetInSelectionRanges(state, line.from, line.to)) {
+    if (!state.readOnly && offsetInSelectionRanges(state, line.from, line.to)) {
       continue;
     }
     decorations.push(
@@ -762,7 +764,10 @@ function buildBlockDecorations(state, mode) {
   const decorations = [];
   for (const table of instantTableBlocks(state)) {
     const delimiterLine = state.doc.line(table.fromLine + 1);
-    if (offsetInSelectionRanges(state, delimiterLine.from, delimiterLine.to)) {
+    if (
+      !state.readOnly &&
+      offsetInSelectionRanges(state, delimiterLine.from, delimiterLine.to)
+    ) {
       continue;
     }
     decorations.push(
@@ -779,6 +784,7 @@ function buildBlockDecorations(state, mode) {
 function exitTableEditing(view, mode) {
   if (mode !== 'instant') return false;
 
+  if (view.state.readOnly) return false;
   const selection = view.state.selection.main;
   const table = instantTableBlocks(view.state).find(
     (block) => selection.from <= block.to && selection.to >= block.from

@@ -176,3 +176,16 @@
   background: var(--workspace);
   font-size: 12px;
 }
+
+.editing-hint {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.app-frame[data-editing="false"] .cm-content {
+  cursor: default;
+}
+
+.app-frame[data-editing="false"] .cm-cursor {
+  display: none;
+}

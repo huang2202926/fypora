@@ -77,6 +77,10 @@ const splitStateTheme = EditorView.theme({
   '&': { borderRight: '1px solid var(--fucktypora-border, #ddd3c6)' }
 });
 
+function editingExtensions(editing) {
+  return [EditorView.editable.of(editing), EditorState.readOnly.of(!editing)];
+}
+
 function modeExtensions(mode) {
   const modeClass = EditorView.editorAttributes.of({
     class: `fucktypora-editor fucktypora-mode-${mode}`
@@ -107,8 +111,12 @@ export function createEditor({
   if (!mount) throw new Error('Editor mount element was not found');
 
   let mode = 'instant';
+  // Instant mode opens as a rendered, read-only preview. Double-clicking the
+  // body switches to editing; source and split modes are editable immediately.
+  let editing = false;
   const modeCompartment = new Compartment();
   const instantCompartment = new Compartment();
+  const editingCompartment = new Compartment();
 
   const saveKeymap = Prec.highest(
     keymap.of([
@@ -167,7 +175,8 @@ export function createEditor({
             resolveImageSource
           })
         ),
-        modeCompartment.of(modeExtensions(mode))
+        modeCompartment.of(modeExtensions(mode)),
+        editingCompartment.of(editingExtensions(editing))
       ]
     });
 
@@ -181,6 +190,7 @@ export function createEditor({
     getValue: () => view.state.doc.toString(),
     setValue: (value) => {
       const nextValue = String(value ?? '');
+      editing = mode !== 'instant';
       // A new document must never share undo history with the previous file.
       view.setState(createEditorState(nextValue));
       view.dispatch({
@@ -192,6 +202,7 @@ export function createEditor({
     setMode: (nextMode) => {
       if (!['instant', 'source', 'split'].includes(nextMode)) return;
       mode = nextMode;
+      editing = mode !== 'instant';
       view.dispatch({
         effects: [
           modeCompartment.reconfigure(modeExtensions(mode)),
@@ -200,10 +211,22 @@ export function createEditor({
               getMode: () => mode,
               resolveImageSource
             })
-          )
+          ),
+          editingCompartment.reconfigure(editingExtensions(editing))
         ]
       });
     },
+    setEditing: (nextEditing) => {
+      if (mode !== 'instant') return false;
+      const next = Boolean(nextEditing);
+      if (editing === next) return true;
+      editing = next;
+      view.dispatch({
+        effects: editingCompartment.reconfigure(editingExtensions(editing))
+      });
+      return true;
+    },
+    isEditing: () => editing,
     destroy: () => view.destroy()
   };
 }

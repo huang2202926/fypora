@@ -173,6 +173,7 @@ root.innerHTML = `
     <footer class="status-bar" id="status-bar">
       <span id="status-message" role="status" aria-live="polite">准备写作</span>
       <div class="status-metrics">
+        <span id="editing-hint" class="editing-hint" hidden></span>
         <span id="cursor-position">第 1 行，第 1 列</span>
         <span id="character-count">0 字符</span>
         <span id="word-count">0 字词</span>
@@ -266,6 +267,7 @@ const elements = {
   previewPane: document.querySelector('#preview-pane'),
   preview: document.querySelector('#preview-content'),
   statusMessage: document.querySelector('#status-message'),
+  editingHint: document.querySelector('#editing-hint'),
   cursor: document.querySelector('#cursor-position'),
   characterCount: document.querySelector('#character-count'),
   wordCount: document.querySelector('#word-count'),
@@ -508,6 +510,7 @@ function refreshModeChrome() {
 
   elements.previewPane.hidden = state.viewMode !== 'split';
   elements.editorPane.hidden = false;
+  updateEditingChrome();
   syncInstantPreviewNotice();
   elements.sidebarDivider.hidden =
     !state.sidebarOpen || state.focused || narrowLayoutQuery.matches;
@@ -556,6 +559,61 @@ function applyEditorDocument(content) {
   } finally {
     applyingEditorValue = false;
   }
+  updateEditingChrome();
+}
+
+function updateEditingChrome() {
+  const instant = state.viewMode === 'instant';
+  const editing = Boolean(instant && editor?.isEditing());
+  elements.frame.dataset.editing = String(editing);
+  if (elements.editingHint) {
+    elements.editingHint.hidden = !instant;
+    elements.editingHint.textContent = editing
+      ? '编辑中 · Esc 退出'
+      : '双击正文编辑';
+  }
+}
+
+function exitInstantEditing() {
+  if (!editor?.isEditing() || state.viewMode !== 'instant') return false;
+  editor.setEditing(false);
+  updateEditingChrome();
+  setStatus('已退出编辑，双击正文继续编辑');
+  return true;
+}
+
+function handleEditorDoubleClick(event) {
+  if (state.viewMode !== 'instant' || !editor || editor.isEditing()) return;
+  if (event.target?.closest?.('input.cm-md-task-checkbox')) return;
+
+  const position = editor.view.posAtCoords({
+    x: event.clientX,
+    y: event.clientY
+  });
+  if (!Number.isFinite(position)) return;
+
+  event.preventDefault();
+  editor.setEditing(true);
+  editor.view.dispatch({
+    selection: { anchor: position },
+    scrollIntoView: true
+  });
+  editor.focus();
+  updateEditingChrome();
+  setStatus('编辑中：按 Esc 退出');
+}
+
+function handleGlobalPointerDown(event) {
+  if (!editor?.isEditing() || state.viewMode !== 'instant') return;
+  if (elements.editorPane.contains(event.target)) return;
+  if (
+    elements.decisionDialog.open ||
+    elements.preferences.open ||
+    elements.palette.open
+  ) {
+    return;
+  }
+  exitInstantEditing();
 }
 
 function afterContentChange() {
@@ -600,6 +658,9 @@ function initializeEditor() {
     passive: true
   });
   editor.view.contentDOM.addEventListener('paste', handleEditorPaste);
+  editor.view.contentDOM.addEventListener('dblclick', handleEditorDoubleClick);
+  document.addEventListener('pointerdown', handleGlobalPointerDown, true);
+  updateEditingChrome();
 }
 
 const IMAGE_FILE_PATTERN = /\.(?:avif|bmp|gif|jpe?g|png|svg|webp)$/iu;
@@ -705,7 +766,7 @@ function setViewMode(mode) {
       syncPreviewFromEditor();
     }
   }
-  editor?.focus();
+  if (mode !== 'instant') editor?.focus();
   return true;
 }
 
@@ -2026,7 +2087,15 @@ function handleKeyboard(event) {
   let commandId = null;
 
   if (event.key === 'F11') commandId = 'toggle-focus';
-  else if (event.key === 'Escape' && state.focused) {
+  else if (
+    event.key === 'Escape' &&
+    state.viewMode === 'instant' &&
+    editor?.isEditing()
+  ) {
+    event.preventDefault();
+    exitInstantEditing();
+    return;
+  } else if (event.key === 'Escape' && state.focused) {
     event.preventDefault();
     toggleFocus();
     return;

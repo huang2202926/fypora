@@ -421,4 +421,50 @@ describe('instant preview block polish', () => {
     expect(view.dom.textContent).toContain('![封面](assets/a.png)');
   });
 
+  it('keeps source markers hidden while read-only even with a selection', () => {
+    const parent = document.createElement('div');
+    document.body.appendChild(parent);
+    const view = new EditorView({
+      parent,
+      state: EditorState.create({
+        doc: '# 标题\n\n正文',
+        extensions: [
+          EditorState.readOnly.of(true),
+          createInstantPreview({ getMode: () => 'instant' })
+        ]
+      })
+    });
+    views.push(view);
+
+    view.dispatch({ selection: { anchor: 2 } });
+
+    expect(view.dom.querySelector('.cm-md-heading-1')).not.toBeNull();
+    expect(view.dom.textContent).not.toContain('#');
+  });
+
+  it('still lets preview task checkboxes change the document while read-only', () => {
+    const parent = document.createElement('div');
+    document.body.appendChild(parent);
+    const view = new EditorView({
+      parent,
+      state: EditorState.create({
+        doc: '- [ ] task\n\nEnd',
+        extensions: [
+          EditorState.readOnly.of(true),
+          createInstantPreview({ getMode: () => 'instant' })
+        ]
+      })
+    });
+    views.push(view);
+    view.dispatch({ selection: { anchor: view.state.doc.length } });
+
+    const checkbox = view.dom.querySelector('.cm-md-task-checkbox');
+    expect(checkbox).not.toBeNull();
+    checkbox.dispatchEvent(
+      new MouseEvent('click', { bubbles: true, cancelable: true })
+    );
+
+    expect(view.state.doc.line(1).text).toBe('- [x] task');
+  });
+
 });
