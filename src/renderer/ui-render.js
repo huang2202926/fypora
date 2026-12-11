@@ -33,7 +33,8 @@ export function renderRecentList(
   {
     emptyText = '暂无最近文档',
     fileIconMarkup = '',
-    removeIconMarkup = ''
+    removeIconMarkup = '',
+    currentPath = ''
   } = {}
 ) {
   container.replaceChildren();
@@ -42,15 +43,35 @@ export function renderRecentList(
     return;
   }
 
+  const normalizedCurrent = String(currentPath ?? '').toLowerCase();
+
   entries.forEach((entry, index) => {
     const row = document.createElement('div');
     row.className = 'recent-item';
+    if (
+      normalizedCurrent &&
+      String(entry.path ?? '').toLowerCase() === normalizedCurrent
+    ) {
+      row.classList.add('is-active');
+    }
 
     const open = document.createElement('button');
     open.type = 'button';
     open.className = 'recent-open';
     open.dataset.recentIndex = String(index);
-    open.title = String(entry.path ?? '');
+    const baseTitle = String(entry.path ?? '');
+    if (Number.isFinite(Number(entry.openedAt))) {
+      const stamp = new Date(Number(entry.openedAt)).toLocaleString('zh-CN', {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit'
+      });
+      open.title = baseTitle ? `${baseTitle}\n最近打开：${stamp}` : `最近打开：${stamp}`;
+    } else {
+      open.title = baseTitle;
+    }
 
     if (fileIconMarkup) {
       const iconHost = document.createElement('span');

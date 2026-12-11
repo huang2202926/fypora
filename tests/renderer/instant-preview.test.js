@@ -467,4 +467,73 @@ describe('instant preview block polish', () => {
     expect(view.state.doc.line(1).text).toBe('- [x] task');
   });
 
+  it('scans mermaid blocks and renders SVG widgets that switch to source on click and back on Escape', async () => {
+    const parent = document.createElement('div');
+    document.body.appendChild(parent);
+    const renderMermaid = vi.fn(async (source) => ({
+      ok: true,
+      svg: `<svg data-test="mermaid">${source}</svg>`
+    }));
+    const doc = [
+      '# 文档标题',
+      '',
+      '```mermaid',
+      'flowchart TD',
+      '    A["开始"] --> B["结束"]',
+      '```',
+      '',
+      '尾段'
+    ].join('\n');
+
+    const view = new EditorView({
+      parent,
+      state: EditorState.create({
+        doc,
+        extensions: [
+          history(),
+          createInstantPreview({
+            getMode: () => 'instant',
+            getTheme: () => 'light',
+            renderMermaid
+          })
+        ]
+      })
+    });
+    views.push(view);
+
+    // Move cursor to the bottom line so the mermaid block renders as a diagram.
+    view.dispatch({ selection: { anchor: view.state.doc.length } });
+
+    const scan = instantBlockScan(view.state);
+    expect(scan.mermaidBlocks).toHaveLength(1);
+    expect(scan.mermaidBlocks[0].source).toBe(
+      'flowchart TD\n    A["开始"] --> B["结束"]'
+    );
+
+    let widget = null;
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      widget = view.dom.querySelector('.cm-md-mermaid.is-rendered');
+      if (widget) break;
+    }
+    expect(widget).not.toBeNull();
+    expect(widget.querySelector('svg[data-test="mermaid"]')).not.toBeNull();
+
+    // Clicking the diagram moves the cursor inside the block and reveals source.
+    widget.dispatchEvent(
+      new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+    );
+    expect(view.dom.querySelector('.cm-md-mermaid')).toBeNull();
+    expect(view.dom.textContent).toContain('flowchart TD');
+
+    // Pressing Escape inside the mermaid block exits to the next line and re-renders.
+    const esc = new KeyboardEvent('keydown', {
+      key: 'Escape',
+      bubbles: true,
+      cancelable: true
+    });
+    view.contentDOM.dispatchEvent(esc);
+    expect(view.dom.querySelector('.cm-md-mermaid')).not.toBeNull();
+  });
+
 });

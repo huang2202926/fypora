@@ -3,6 +3,7 @@ import {
   access,
   mkdir,
   open as openFile,
+  readdir,
   readFile,
   rename,
   stat,
@@ -16,6 +17,7 @@ import {
   isAbsolute,
   join,
   normalize,
+  relative,
   resolve
 } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -114,6 +116,34 @@ function assertImagePath(filePath) {
   }
 }
 
+const IMAGE_MIME_TYPES = Object.freeze({
+  '.avif': 'image/avif',
+  '.bmp': 'image/bmp',
+  '.gif': 'image/gif',
+  '.jpeg': 'image/jpeg',
+  '.jpg': 'image/jpeg',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.webp': 'image/webp'
+});
+
+function imageMimeForPath(filePath) {
+  return IMAGE_MIME_TYPES[extname(filePath).toLowerCase()] || '';
+}
+
+function assertSafeChildName(name) {
+  const trimmed = String(name ?? '').trim();
+  if (
+    !trimmed ||
+    trimmed === '.' ||
+    trimmed === '..' ||
+    /[\\/]/u.test(trimmed) ||
+    /[<>:"|?*\x00-\x1f]/u.test(trimmed)
+  ) {
+    throw new Error('文件名包含无效字符或为空。');
+  }
+  return trimmed;
+}
 function recentKey(filePath) {
   const normalized = normalize(filePath);
   return process.platform === 'win32' ? normalized.toLowerCase() : normalized;
@@ -660,5 +690,240 @@ export class FileService {
     const candidate = resolve(dirname(documentPath), value);
     assertImagePath(candidate);
     return pathToFileURL(candidate).href;
+  }
+
+  async openFolderDialog() {
+    const options = {
+      title: '打开文件夹',
+      properties: ['openDirectory']
+    };
+    const window = this.getWindow?.();
+    bringWindowForward(window);
+    const result = window
+      ? await this.dialog.showOpenDialog(window, options)
+      : await this.dialog.showOpenDialog(options);
+
+    if (result.canceled || !result.filePaths?.length) {
+      return null;
+    }
+
+    return this.listFolder(result.filePaths[0]);
+  }
+
+  async listFolder(folderPath) {
+    assertAbsolutePath(folderPath);
+    const normalizedFolder = resolve(folderPath);
+    const dirEntries = await readdir(normalizedFolder, { withFileTypes: true });
+    const directories = [];
+    const files = [];
+
+    for (const entry of dirEntries) {
+      const name = entry.name;
+      if (!name || name.startsWith('.')) continue;
+      if (entry.isDirectory()) {
+        if (name === 'node_modules' || name === 'assets') continue;
+        directories.push({
+          name,
+          path: join(normalizedFolder, name),
+          isDirectory: true
+        });
+      } else if (
+        entry.isFile() &&
+        hasAllowedExtension(name, MARKDOWN_EXTENSIONS)
+      ) {
+        files.push({
+          name,
+          path: join(normalizedFolder, name),
+          isDirectory: false
+        });
+      }
+    }
+
+    const byName = (left, right) =>
+      left.name.localeCompare(right.name, 'zh-CN', { numeric: true });
+    directories.sort(byName);
+    files.sort(byName);
+
+    return {
+      folderPath: normalizedFolder,
+      folderName: basename(normalizedFolder) || normalizedFolder,
+      entries: [...directories, ...files].slice(0, 300)
+    };
+  }
+
+  async clearRecent() {
+    return this.writeRecent([]);
+  }
+
+  async createFileInFolder(folderPath, fileName) {
+    assertAbsolutePath(folderPath);
+    let targetName = assertSafeChildName(fileName);
+    if (!extname(targetName)) {
+      targetName += '.md';
+    }
+    if (!hasAllowedExtension(targetName, MARKDOWN_EXTENSIONS)) {
+      throw new Error('仅支持创建 .md、.markdown 或 .txt 文件。');
+    }
+    const targetPath = join(resolve(folderPath), targetName);
+    if (await pathExists(targetPath)) {
+      throw new Error('同名文件已存在。');
+    }
+    await atomicWriteFile(targetPath, encodeMarkdown(''));
+    return {
+      path: targetPath,
+      name: basename(targetPath)
+    };
+  }
+
+  async renameDocument(filePath, newName) {
+    assertDocumentPath(filePath);
+    let targetName = assertSafeChildName(newName);
+    if (!extname(targetName)) {
+      targetName += extname(filePath) || '.md';
+    }
+    if (!hasAllowedExtension(targetName, MARKDOWN_EXTENSIONS)) {
+      throw new Error('仅支持重命名为 .md、.markdown 或 .txt 文件。');
+    }
+    const targetPath = join(dirname(filePath), targetName);
+    if (recentKey(targetPath) === recentKey(filePath)) {
+      return {
+        oldPath: filePath,
+        newPath: filePath,
+        name: basename(filePath)
+      };
+    }
+    if (await pathExists(targetPath)) {
+      throw new Error('目标文件名已存在。');
+    }
+
+    await rename(filePath, targetPath);
+
+    const oldKey = recentKey(filePath);
+    const recent = await this.readRawRecent().catch(() => []);
+    if (recent.some((entry) => recentKey(entry.path) === oldKey)) {
+      const updated = recent.map((entry) =>
+        recentKey(entry.path) === oldKey
+          ? { ...entry, path: targetPath, name: basename(targetPath) }
+          : entry
+      );
+      await this.writeRecent(updated).catch(() => {});
+    }
+
+    return {
+      oldPath: filePath,
+      newPath: targetPath,
+      name: basename(targetPath)
+    };
+  }
+
+  async listFolderFilesRecursive(folderPath, limit = 500) {
+    assertAbsolutePath(folderPath);
+    const rootFolder = resolve(folderPath);
+    const queue = [rootFolder];
+    const results = [];
+
+    while (queue.length && results.length < limit) {
+      const current = queue.shift();
+      let dirEntries;
+      try {
+        dirEntries = await readdir(current, { withFileTypes: true });
+      } catch {
+        continue;
+      }
+
+      for (const entry of dirEntries) {
+        const name = entry.name;
+        if (!name || name.startsWith('.')) continue;
+        const fullPath = join(current, name);
+        if (entry.isDirectory()) {
+          if (name === 'node_modules' || name === 'assets') continue;
+          queue.push(fullPath);
+        } else if (
+          entry.isFile() &&
+          hasAllowedExtension(name, MARKDOWN_EXTENSIONS)
+        ) {
+          results.push({
+            name,
+            path: fullPath,
+            relativePath: relative(rootFolder, fullPath)
+          });
+          if (results.length >= limit) break;
+        }
+      }
+    }
+
+    results.sort((left, right) =>
+      left.relativePath.localeCompare(right.relativePath, 'zh-CN', {
+        numeric: true
+      })
+    );
+    return results;
+  }
+
+  async inlineLocalImagesInHtml(html, documentPath) {
+    const sourceHtml = String(html ?? '');
+    if (!sourceHtml || !isDocumentPath(documentPath)) {
+      return sourceHtml;
+    }
+
+    const baseDir = dirname(documentPath);
+    const matches = [...sourceHtml.matchAll(/<img\b[^>]*\bsrc=(["'])([^"']+)\1/giu)];
+    if (!matches.length) {
+      return sourceHtml;
+    }
+
+    let output = '';
+    let lastIndex = 0;
+
+    for (const match of matches) {
+      const fullMatch = match[0];
+      const quote = match[1];
+      const rawSrc = match[2];
+      const matchStart = match.index ?? 0;
+
+      output += sourceHtml.slice(lastIndex, matchStart);
+      lastIndex = matchStart + fullMatch.length;
+
+      let replacement = fullMatch;
+      if (!/^(?:https?:|data:|blob:)/iu.test(rawSrc)) {
+        try {
+          const decodedSrc = rawSrc.replaceAll('&amp;', '&');
+          let candidate = '';
+          if (/^file:/iu.test(decodedSrc)) {
+            candidate = fileURLToPath(decodedSrc);
+          } else {
+            candidate = resolve(baseDir, decodedSrc);
+            if (!(await pathExists(candidate))) {
+              try {
+                candidate = resolve(baseDir, decodeURIComponent(decodedSrc));
+              } catch {
+                // Keep original candidate when URI decoding fails.
+              }
+            }
+          }
+
+          if (isImagePath(candidate)) {
+            const info = await stat(candidate);
+            const mime = imageMimeForPath(candidate);
+            if (info.isFile() && info.size <= MAX_IMAGE_BYTES && mime) {
+              const buffer = await readFile(candidate);
+              const dataUrl = `data:${mime};base64,${buffer.toString('base64')}`;
+              const attrTarget = `src=${quote}${rawSrc}${quote}`;
+              replacement = fullMatch.replace(
+                attrTarget,
+                `src=${quote}${dataUrl}${quote}`
+              );
+            }
+          }
+        } catch {
+          // Leave missing or unreadable images untouched.
+        }
+      }
+
+      output += replacement;
+    }
+
+    output += sourceHtml.slice(lastIndex);
+    return output;
   }
 }

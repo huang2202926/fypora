@@ -2,46 +2,46 @@
 
 :root {
   color-scheme: light;
-  --font-ui: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
-  --font-reading: Georgia, "Noto Serif SC", "Songti SC", "STSong", serif;
+  --font-ui: "Segoe UI", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --font-reading: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", sans-serif;
   --font-mono: "Cascadia Mono", Consolas, "SFMono-Regular", monospace;
   --fucktypora-editor-font: var(--font-reading);
-  --fucktypora-editor-font-size: 17px;
-  --fucktypora-editor-measure: 760px;
-  --header-height: 58px;
-  --status-height: 30px;
-  --sidebar-width: 248px;
+  --fucktypora-editor-font-size: 16px;
+  --fucktypora-editor-measure: 860px;
+  --header-height: 44px;
+  --status-height: 26px;
+  --sidebar-width: 240px;
 
-  --canvas: #f2ede4;
-  --workspace: #fdfcf9;
-  --sidebar: #f7f3ec;
-  --raised: #fffefa;
+  --canvas: #f5f5f5;
+  --workspace: #ffffff;
+  --sidebar: #f7f7f8;
+  --raised: #ffffff;
   --raised-strong: #ffffff;
-  --text: #2b2620;
-  --text-soft: #5d554b;
-  --muted: #6d6357;
-  --faint: #7a6d5d;
-  --border: #d7c8b4;
-  --border-strong: #bea98e;
-  --accent: #b45309;
-  --accent-strong: #92400e;
+  --text: #24292f;
+  --text-soft: #4b5563;
+  --muted: #57606a;
+  --faint: #636c76;
+  --border: #e5e7eb;
+  --border-strong: #d1d5db;
+  --accent: #2563eb;
+  --accent-strong: #1d4ed8;
   --on-accent: #ffffff;
-  --accent-soft: rgba(180, 83, 9, 0.11);
-  --accent-line: #d29a5e;
-  --danger: #9e3c31;
-  --danger-soft: #fff1ef;
-  --success: #43664f;
-  --focus: #9a4a0a;
-  --selection: rgba(180, 83, 9, 0.22);
-  --hover: rgba(84, 67, 49, 0.07);
-  --active: rgba(84, 67, 49, 0.12);
-  --shadow-soft: 0 12px 34px rgba(57, 42, 25, 0.09);
-  --shadow-dialog: 0 28px 90px rgba(43, 30, 18, 0.28);
-  --scroll-thumb: rgba(90, 77, 62, 0.25);
-  --scroll-thumb-hover: rgba(90, 77, 62, 0.42);
-  --inline-code: rgba(98, 72, 43, 0.09);
-  --code: #f1eadf;
-  --blockquote: #6b6053;
+  --accent-soft: rgba(37, 99, 235, 0.09);
+  --accent-line: #60a5fa;
+  --danger: #dc2626;
+  --danger-soft: #fef2f2;
+  --success: #16a34a;
+  --focus: #2563eb;
+  --selection: rgba(37, 99, 235, 0.16);
+  --hover: rgba(15, 23, 42, 0.045);
+  --active: rgba(15, 23, 42, 0.08);
+  --shadow-soft: 0 8px 24px rgba(15, 23, 42, 0.06);
+  --shadow-dialog: 0 24px 64px rgba(15, 23, 42, 0.16);
+  --scroll-thumb: rgba(100, 116, 139, 0.24);
+  --scroll-thumb-hover: rgba(100, 116, 139, 0.42);
+  --inline-code: rgba(175, 184, 193, 0.22);
+  --code: #f6f8fa;
+  --blockquote: #57606a;
 
   --fucktypora-text: var(--text);
   --fucktypora-muted: var(--muted);
@@ -51,44 +51,44 @@
   --fucktypora-editor-marker: var(--faint);
   --fucktypora-inline-code-bg: var(--inline-code);
   --fucktypora-code-bg: var(--code);
-  --fucktypora-link: #9a4a0a;
-  --fucktypora-table-row: rgba(84, 67, 49, 0.045);
-  --fucktypora-table-head: rgba(84, 67, 49, 0.1);
-  --fucktypora-table-edit-bg: rgba(196, 139, 72, 0.09);
+  --fucktypora-link: #1d4ed8;
+  --fucktypora-table-row: #f9fafb;
+  --fucktypora-table-head: #f3f4f6;
+  --fucktypora-table-edit-bg: rgba(37, 99, 235, 0.06);
 }
 
 .app-frame[data-theme="dark"] {
   color-scheme: dark;
-  --canvas: #181613;
-  --workspace: #1e1b17;
-  --sidebar: #171512;
-  --raised: #27231e;
-  --raised-strong: #2d2923;
-  --text: #f0e7da;
-  --text-soft: #c9bdad;
-  --muted: #b0a393;
-  --faint: #a09382;
-  --border: #3b3630;
-  --border-strong: #544c41;
-  --accent: #e3a862;
-  --accent-strong: #f2bd7d;
-  --on-accent: #21170d;
-  --accent-soft: rgba(227, 168, 98, 0.13);
-  --accent-line: #c58a4c;
-  --danger: #ee9489;
-  --danger-soft: #3a2421;
-  --success: #91c2a1;
-  --focus: #f0b671;
-  --selection: rgba(227, 168, 98, 0.24);
-  --hover: rgba(238, 222, 200, 0.07);
-  --active: rgba(238, 222, 200, 0.12);
-  --shadow-soft: 0 14px 36px rgba(0, 0, 0, 0.28);
-  --shadow-dialog: 0 30px 100px rgba(0, 0, 0, 0.62);
-  --scroll-thumb: rgba(224, 208, 186, 0.24);
-  --scroll-thumb-hover: rgba(224, 208, 186, 0.38);
-  --inline-code: rgba(223, 188, 148, 0.11);
-  --code: #28241f;
-  --blockquote: #c9bdad;
+  --canvas: #181818;
+  --workspace: #1e1e1e;
+  --sidebar: #252526;
+  --raised: #2a2a2c;
+  --raised-strong: #323234;
+  --text: #e5e7eb;
+  --text-soft: #cbd5e1;
+  --muted: #9ca3af;
+  --faint: #9aa5b4;
+  --border: #333437;
+  --border-strong: #46484c;
+  --accent: #60a5fa;
+  --accent-strong: #3b82f6;
+  --on-accent: #0f172a;
+  --accent-soft: rgba(96, 165, 250, 0.14);
+  --accent-line: #60a5fa;
+  --danger: #f87171;
+  --danger-soft: #3a1f22;
+  --success: #4ade80;
+  --focus: #60a5fa;
+  --selection: rgba(96, 165, 250, 0.24);
+  --hover: rgba(255, 255, 255, 0.06);
+  --active: rgba(255, 255, 255, 0.11);
+  --shadow-soft: 0 12px 30px rgba(0, 0, 0, 0.32);
+  --shadow-dialog: 0 28px 80px rgba(0, 0, 0, 0.6);
+  --scroll-thumb: rgba(148, 163, 184, 0.25);
+  --scroll-thumb-hover: rgba(148, 163, 184, 0.4);
+  --inline-code: rgba(148, 163, 184, 0.16);
+  --code: #252629;
+  --blockquote: #cbd5e1;
   --fucktypora-text: var(--text);
   --fucktypora-muted: var(--muted);
   --fucktypora-accent: var(--accent);
@@ -97,10 +97,10 @@
   --fucktypora-editor-marker: var(--faint);
   --fucktypora-inline-code-bg: var(--inline-code);
   --fucktypora-code-bg: var(--code);
-  --fucktypora-link: #e8b173;
-  --fucktypora-table-row: rgba(238, 222, 200, 0.05);
-  --fucktypora-table-head: rgba(238, 222, 200, 0.11);
-  --fucktypora-table-edit-bg: rgba(223, 164, 95, 0.12);
+  --fucktypora-link: #60a5fa;
+  --fucktypora-table-row: rgba(255, 255, 255, 0.03);
+  --fucktypora-table-head: rgba(255, 255, 255, 0.07);
+  --fucktypora-table-edit-bg: rgba(96, 165, 250, 0.11);
 }
 
 * {
@@ -216,11 +216,11 @@ dialog,
   grid-area: header;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 18px;
+  gap: 14px;
   min-width: 0;
-  padding: 10px 152px 8px 12px;
-  border-bottom: 1px solid var(--border);
-  background: color-mix(in srgb, var(--workspace) 94%, transparent);
+  padding: 6px 144px 6px 10px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 72%, transparent);
+  background: var(--workspace);
   -webkit-app-region: drag;
 }
 
@@ -239,29 +239,30 @@ dialog,
 }
 
 .header-leading {
-  gap: 10px;
+  gap: 8px;
 }
 
 .header-actions {
-  gap: 6px;
+  gap: 4px;
 }
 
 .brand-mark {
   position: relative;
   display: grid;
-  width: 30px;
-  height: 30px;
-  flex: 0 0 30px;
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
   overflow: hidden;
   border: 0;
-  border-radius: 9px;
+  border-radius: 5px;
   color: var(--accent);
   background: transparent;
   box-shadow: none;
   font-family: var(--font-reading);
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 600;
   place-items: center;
+  opacity: 0.85;
 }
 
 .brand-mark img {
@@ -285,10 +286,10 @@ dialog,
 
 .brand-name {
   flex: 0 0 auto;
-  color: var(--text-soft);
-  font-size: 13px;
-  font-weight: 650;
-  letter-spacing: 0.015em;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
   white-space: nowrap;
 }
 
@@ -297,18 +298,23 @@ dialog,
   min-width: 0;
   align-items: baseline;
   gap: 6px;
-  padding-left: 10px;
+  padding-left: 8px;
   border-left: 1px solid var(--border);
-  color: var(--text-soft);
-  font-size: 13px;
+  color: var(--text);
+  font-size: 12.5px;
   font-weight: 600;
-  letter-spacing: 0.01em;
+  letter-spacing: 0;
 }
 
 #document-title {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+#document-title.is-deleted {
+  color: var(--muted);
+  text-decoration: line-through;
 }
 
 .dirty-indicator {
@@ -319,13 +325,13 @@ dialog,
 
 .icon-button {
   display: inline-grid;
-  width: 34px;
-  height: 34px;
-  flex: 0 0 34px;
-  padding: 7px;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  padding: 5px;
   border: 1px solid transparent;
-  border-radius: 8px;
-  color: var(--text-soft);
+  border-radius: 6px;
+  color: var(--muted);
   background: transparent;
   place-items: center;
   transition:
@@ -336,7 +342,7 @@ dialog,
 }
 
 .icon-button:hover {
-  border-color: var(--border);
+  border-color: transparent;
   color: var(--text);
   background: var(--hover);
 }
@@ -347,7 +353,7 @@ dialog,
 }
 
 .icon-button[aria-pressed="true"] {
-  border-color: color-mix(in srgb, var(--accent) 28%, var(--border));
+  border-color: transparent;
   color: var(--accent);
   background: var(--accent-soft);
 }
@@ -356,27 +362,27 @@ dialog,
 .wide-button svg,
 .recent-open svg,
 .command-search-row svg {
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   flex: 0 0 auto;
 }
 
 .mode-switcher {
-  gap: 2px;
-  padding: 3px;
+  gap: 1px;
+  padding: 2px;
   border: 1px solid var(--border);
-  border-radius: 9px;
-  background: color-mix(in srgb, var(--raised) 72%, transparent);
+  border-radius: 7px;
+  background: var(--sidebar);
 }
 
 .mode-switcher button {
-  min-width: 42px;
-  padding: 5px 9px;
+  min-width: 38px;
+  padding: 3px 8px;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: 5px;
   color: var(--muted);
   background: transparent;
-  font-size: 12px;
+  font-size: 11.5px;
   transition:
     color 150ms ease,
     border-color 150ms ease,
@@ -389,10 +395,10 @@ dialog,
 }
 
 .mode-switcher button[aria-pressed="true"] {
-  border-color: var(--border);
+  border-color: color-mix(in srgb, var(--border) 60%, transparent);
   color: var(--text);
   background: var(--raised-strong);
-  box-shadow: 0 1px 5px rgba(56, 40, 22, 0.08);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
 }
 
 .sidebar {
@@ -401,7 +407,7 @@ dialog,
   min-width: 0;
   flex-direction: column;
   overflow: hidden;
-  padding: 14px 14px 20px;
+  padding: 10px 10px 16px;
   border-right: 0;
   background: var(--sidebar);
   transition:
@@ -413,7 +419,7 @@ dialog,
 .sidebar-divider {
   position: relative;
   grid-area: resizer;
-  width: 9px;
+  width: 5px;
   cursor: col-resize;
   touch-action: none;
   background: var(--sidebar);
@@ -424,9 +430,9 @@ dialog,
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 4px;
+  right: 0;
   width: 1px;
-  background: var(--border-strong);
+  background: color-mix(in srgb, var(--border) 75%, transparent);
   content: "";
   transition:
     width 120ms ease,
@@ -694,9 +700,98 @@ body.is-resizing-sidebar {
   line-height: 1.65;
 }
 
-.recent-list {
+.recent-list,
+.folder-list {
   display: grid;
   gap: 2px;
+}
+
+.folder-section[hidden] {
+  display: none;
+}
+
+.folder-section .section-heading-row h2 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.folder-up-button {
+  display: inline-grid;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  color: var(--faint);
+  background: transparent;
+  font-size: 12px;
+  place-items: center;
+}
+
+.folder-up-button:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+
+.folder-item {
+  position: relative;
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--text-soft);
+  background: transparent;
+  font-size: 12.5px;
+  text-align: left;
+  transition:
+    color 140ms ease,
+    background-color 140ms ease;
+}
+
+.folder-item svg {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 auto;
+}
+
+.folder-item:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+
+.folder-item.is-active,
+.recent-item.is-active .recent-open {
+  color: var(--text);
+  background: var(--active);
+  font-weight: 600;
+}
+
+.folder-item.is-active::before,
+.recent-item.is-active {
+  position: relative;
+}
+
+.folder-item.is-active::before,
+.recent-item.is-active::before {
+  position: absolute;
+  top: 7px;
+  bottom: 7px;
+  left: 1px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  content: "";
+}
+
+.folder-item-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .recent-item {
@@ -711,12 +806,12 @@ body.is-resizing-sidebar {
   flex: 1;
   align-items: center;
   gap: 8px;
-  padding: 7px 8px;
+  padding: 6px 8px;
   border: 0;
   border-radius: 6px;
   color: var(--text-soft);
   background: transparent;
-  font-size: 12px;
+  font-size: 12.5px;
   text-align: left;
 }
 
@@ -752,8 +847,9 @@ body.is-resizing-sidebar {
 
 .recent-dir {
   color: var(--faint);
-  font-size: 11px;
-  line-height: 1.3;
+  font-size: 10.5px;
+  line-height: 1.25;
+  opacity: 0.78;
 }
 
 .recent-remove {
@@ -852,9 +948,9 @@ body.is-resizing-sidebar {
   max-width: var(--fucktypora-editor-measure);
   min-height: 100%;
   margin: 0 auto;
-  padding: 46px 48px 140px;
+  padding: 36px 36px 140px;
   color: var(--text);
-  font: 17px/1.78 var(--font-reading);
+  font: var(--fucktypora-editor-font-size, 16px)/1.75 var(--font-reading);
   overflow-wrap: anywhere;
 }
 
@@ -882,13 +978,15 @@ body.is-resizing-sidebar {
 
 .preview-content h1 {
   margin-top: 0;
-  font-size: 2.06em;
+  padding-bottom: 0.28em;
+  border-bottom: 1px solid var(--border);
+  font-size: 2em;
 }
 
 .preview-content h2 {
-  padding-bottom: 0.22em;
+  padding-bottom: 0.24em;
   border-bottom: 1px solid var(--border);
-  font-size: 1.58em;
+  font-size: 1.52em;
 }
 
 .preview-content h3 {
@@ -954,10 +1052,12 @@ body.is-resizing-sidebar {
 }
 
 .preview-content blockquote {
-  margin: 1.25em 0;
-  padding: 0.15em 0 0.15em 18px;
-  border-left: 3px solid var(--accent-line);
+  margin: 1.2em 0;
+  padding: 8px 16px;
+  border-left: 4px solid var(--border-strong);
+  border-radius: 0 6px 6px 0;
   color: var(--blockquote);
+  background: var(--hover);
 }
 
 .preview-content blockquote > :first-child {
@@ -1011,15 +1111,15 @@ body.is-resizing-sidebar {
 
 .preview-content th,
 .preview-content td {
-  padding: 9px 12px;
+  padding: 8px 14px;
   border: 1px solid var(--border);
   text-align: left;
 }
 
 .preview-content th {
   color: var(--text);
-  background: var(--hover);
-  font-weight: 650;
+  background: var(--fucktypora-table-head);
+  font-weight: 600;
 }
 
 /* Column alignment reaches the DOM as data-align because inline styles are
@@ -1035,17 +1135,17 @@ body.is-resizing-sidebar {
 }
 
 .preview-content tr:nth-child(even) td {
-  background: color-mix(in srgb, var(--hover) 52%, transparent);
+  background: var(--fucktypora-table-row);
 }
 
 .preview-content :not(pre) > code {
-  padding: 0.14em 0.34em;
+  padding: 0.14em 0.36em;
   border-radius: 4px;
-  color: color-mix(in srgb, var(--text) 86%, var(--accent));
+  color: var(--text);
   background: var(--inline-code);
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
-  font: 0.86em/1.55 var(--font-mono);
+  font: 0.88em/1.55 var(--font-mono);
 }
 
 .preview-content pre {
@@ -1148,7 +1248,8 @@ body.is-resizing-sidebar {
   background: color-mix(in srgb, var(--raised) 80%, var(--accent-soft));
 }
 
-.banner-error {
+.banner-error,
+.banner-deleted {
   border-color: color-mix(in srgb, var(--danger) 55%, var(--border));
   color: var(--danger);
   background: var(--danger-soft);
@@ -1214,16 +1315,54 @@ body.is-resizing-sidebar {
   justify-content: space-between;
   gap: 16px;
   min-width: 0;
-  padding: 0 14px;
-  border-top: 1px solid var(--border);
+  padding: 0 12px;
+  border-top: 1px solid color-mix(in srgb, var(--border) 72%, transparent);
   color: var(--faint);
-  background: color-mix(in srgb, var(--workspace) 78%, var(--sidebar));
-  font-size: 12px;
+  background: var(--workspace);
+  font-size: 11.5px;
   font-variant-numeric: tabular-nums;
-  line-height: 1.3;
+  line-height: 1.2;
   transition:
     color 160ms ease,
     background-color 180ms ease;
+}
+
+.status-leading {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+}
+
+.status-icon-button {
+  display: inline-grid;
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  padding: 2px;
+  border: 0;
+  border-radius: 4px;
+  color: var(--faint);
+  background: transparent;
+  place-items: center;
+  transition:
+    color 130ms ease,
+    background-color 130ms ease;
+}
+
+.status-icon-button svg {
+  width: 14px;
+  height: 14px;
+}
+
+.status-icon-button:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+
+.status-icon-button[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--accent-soft);
 }
 
 #status-message {
@@ -1247,6 +1386,61 @@ dialog {
   border: 0;
   color: var(--text);
   background: transparent;
+}
+
+.context-menu {
+  position: fixed;
+  z-index: 40;
+  min-width: 210px;
+  max-height: min(76vh, 540px);
+  overflow-y: auto;
+  padding: 5px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  color: var(--text);
+  background: var(--raised);
+  box-shadow: var(--shadow-dialog);
+}
+
+.context-menu[hidden] {
+  display: none;
+}
+
+.context-menu-separator {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--border);
+}
+
+.context-menu-item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--text-soft);
+  background: transparent;
+  font-size: 12.5px;
+  line-height: 1.35;
+  text-align: left;
+}
+
+.context-menu-item:hover,
+.context-menu-item:focus-visible {
+  color: var(--text);
+  background: var(--hover);
+  outline: none;
+}
+
+.context-menu-item kbd {
+  border: 0;
+  color: var(--faint);
+  background: transparent;
+  box-shadow: none;
+  font-size: 11px;
 }
 
 dialog::backdrop {
@@ -1478,7 +1672,8 @@ input:focus-visible,
 }
 
 .cm-md-blockquote {
-  padding-left: 16px;
+  padding: 2px 14px 2px 16px !important;
+  border-left-width: 4px !important;
   color: var(--blockquote) !important;
 }
 
@@ -1617,7 +1812,7 @@ input:focus-visible,
 }
 
 .fucktypora-mode-instant .cm-scroller {
-  padding-top: 48px;
+  padding-top: 32px;
 }
 
 .fucktypora-mode-source,
@@ -1668,10 +1863,6 @@ input:focus-visible,
 }
 
 @media (max-width: 1120px) {
-  :root {
-    --fucktypora-editor-measure: 720px;
-  }
-
   .app-header {
     padding-right: 140px;
   }
@@ -1791,4 +1982,10 @@ input:focus-visible,
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* Reserve space for macOS native traffic lights on the left and remove the Windows caption overlay gap. */
+.app-frame[data-platform="darwin"] .app-header {
+  padding-right: 12px;
+  padding-left: 80px;
 }

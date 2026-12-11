@@ -11,12 +11,23 @@ function createDesktopMock() {
         bom: false,
         mtimeMs: 10
       })),
+      openFolder: vi.fn(async () => null),
+      listFolder: vi.fn(async () => null),
       openPath: vi.fn(),
       convertToUtf8: vi.fn(),
       save: vi.fn(),
       saveAs: vi.fn(),
       recent: vi.fn(async () => []),
+      clearRecent: vi.fn(async () => []),
       removeRecent: vi.fn(),
+      createInFolder: vi.fn(),
+      rename: vi.fn(),
+      trash: vi.fn(),
+      reveal: vi.fn(),
+      revealImage: vi.fn(),
+      listFolderFiles: vi.fn(async () => []),
+      watchFolder: vi.fn(async () => true),
+      unwatchFolder: vi.fn(async () => true),
       info: vi.fn(async () => null),
       peek: vi.fn(),
       toFileUrl: vi.fn(),
@@ -24,6 +35,7 @@ function createDesktopMock() {
       saveClipboardImage: vi.fn(),
       importImage: vi.fn(),
       exportHtml: vi.fn(),
+      exportPdf: vi.fn(),
       pathForDroppedFile: vi.fn()
     },
     recovery: {
@@ -38,12 +50,15 @@ function createDesktopMock() {
       resolveClose: vi.fn(),
       openExternal: vi.fn(),
       fetchImage: vi.fn(),
+      editAction: vi.fn(),
+      setSpellCheck: vi.fn(async () => true),
       about: vi.fn()
     },
     events: {
       onMenuCommand: vi.fn(),
       onCloseRequest: vi.fn(),
-      onOpenPath: vi.fn()
+      onOpenPath: vi.fn(),
+      onFolderChanged: vi.fn()
     }
   };
 }
@@ -257,6 +272,7 @@ describe('renderer application interactions', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     document.body.innerHTML = '';
     delete window.fucktypora;
   });
@@ -434,13 +450,14 @@ describe('renderer application interactions', () => {
 
     expect(editorPane.hidden).toBe(false);
     expect(previewPane.hidden).toBe(true);
-    // Instant mode is a rendered preview until the reader double-clicks.
+    // Instant mode opens as a read-only rendered preview until double-clicked.
     expect(editorContent?.getAttribute('contenteditable')).toBe('false');
     expect(editorContent?.textContent).toContain('已打开文件');
 
     document.querySelector('[data-mode="split"]').click();
     expect(editorPane.hidden).toBe(false);
     expect(previewPane.hidden).toBe(false);
+    expect(editorContent?.getAttribute('contenteditable')).toBe('true');
     // The left pane stays plain source, the right pane is rendered HTML.
     expect(editorContent?.textContent).toContain('# 已打开文件');
     expect(preview.querySelector('h1')?.textContent).toBe('已打开文件');
@@ -449,6 +466,7 @@ describe('renderer application interactions', () => {
     document.querySelector('[data-mode="source"]').click();
     expect(previewPane.hidden).toBe(true);
     expect(editorPane.hidden).toBe(false);
+    expect(editorContent?.getAttribute('contenteditable')).toBe('true');
 
     document.querySelector('[data-mode="instant"]').click();
     expect(previewPane.hidden).toBe(true);
@@ -456,7 +474,7 @@ describe('renderer application interactions', () => {
     expect(editorContent?.getAttribute('contenteditable')).toBe('false');
   });
 
-  it('enters instant editing only on double-click and exits with Escape', async () => {
+  it('enters instant editing on double-click at the clicked position and exits on Escape', async () => {
     await import('../../src/renderer/app.js');
     const openButton = await vi.waitFor(() => {
       const button = document.querySelector('[data-action="open-document"]');
@@ -472,25 +490,30 @@ describe('renderer application interactions', () => {
     });
 
     const content = document.querySelector('.cm-content');
+    const hint = document.querySelector('#editing-hint');
     expect(content.getAttribute('contenteditable')).toBe('false');
+    expect(hint?.textContent).toBe('双击正文编辑');
+
+    // Single click stays read-only.
     content.click();
     expect(content.getAttribute('contenteditable')).toBe('false');
 
     const { EditorView } = await import('@codemirror/view');
     const originalPosAtCoords = EditorView.prototype.posAtCoords;
-    EditorView.prototype.posAtCoords = () => 2;
+    EditorView.prototype.posAtCoords = () => 4;
     try {
       content.dispatchEvent(
         new MouseEvent('dblclick', {
           bubbles: true,
           cancelable: true,
-          clientX: 10,
-          clientY: 10
+          clientX: 12,
+          clientY: 16
         })
       );
       expect(content.getAttribute('contenteditable')).toBe('true');
-      expect(document.querySelector('#editing-hint')?.textContent).toContain(
-        '编辑中'
+      expect(hint?.textContent).toBe('编辑中 · Esc 退出');
+      expect(document.querySelector('#cursor-position')?.textContent).toContain(
+        '第 5 列'
       );
 
       window.dispatchEvent(
@@ -502,12 +525,30 @@ describe('renderer application interactions', () => {
         })
       );
       expect(content.getAttribute('contenteditable')).toBe('false');
-      expect(document.querySelector('#editing-hint')?.textContent).toContain(
-        '双击'
-      );
+      expect(hint?.textContent).toBe('双击正文编辑');
     } finally {
       EditorView.prototype.posAtCoords = originalPosAtCoords;
     }
+  });
+
+  it('toggles between instant and source modes from the Typora bottom-left switch', async () => {
+    await import('../../src/renderer/app.js');
+    const sourceToggle = await vi.waitFor(() => {
+      const button = document.querySelector('[data-action="toggle-source-mode"]');
+      if (!button) throw new Error('Source mode toggle not mounted');
+      return button;
+    });
+
+    expect(document.querySelector('#app-frame')?.dataset.mode).toBe('instant');
+    expect(sourceToggle.getAttribute('aria-pressed')).toBe('false');
+
+    sourceToggle.click();
+    expect(document.querySelector('#app-frame')?.dataset.mode).toBe('source');
+    expect(sourceToggle.getAttribute('aria-pressed')).toBe('true');
+
+    sourceToggle.click();
+    expect(document.querySelector('#app-frame')?.dataset.mode).toBe('instant');
+    expect(sourceToggle.getAttribute('aria-pressed')).toBe('false');
   });
 
   it('jumps the editor and active outline when a heading is clicked', async () => {
@@ -879,11 +920,25 @@ describe('renderer application interactions', () => {
     });
     content.dispatchEvent(paste);
 
+    const promptTitle = await vi.waitFor(() => {
+      const title = document.querySelector('#decision-title');
+      if (!document.querySelector('#decision-dialog')?.open) {
+        throw new Error('Save explanation dialog not opened');
+      }
+      return title;
+    });
+    expect(promptTitle.textContent).toBe('需要先保存文档');
+    expect(window.fucktypora.files.saveAs).not.toHaveBeenCalled();
+    document.querySelector('[data-decision="save"]').click();
+
     await vi.waitFor(() => {
       expect(window.fucktypora.files.saveClipboardImage).toHaveBeenCalledWith(
         'C:\\notes\\note.md'
       );
       expect(document.querySelector('.cm-md-image img')?.alt).toBe('粘贴的图片');
+      expect(document.querySelector('.cm-content')?.getAttribute('contenteditable')).toBe(
+        'false'
+      );
     });
   });
 
@@ -916,6 +971,14 @@ describe('renderer application interactions', () => {
       value: { files: [file], types: ['Files'] }
     });
     window.dispatchEvent(drop);
+
+    await vi.waitFor(() => {
+      if (!document.querySelector('#decision-dialog')?.open) {
+        throw new Error('Save explanation dialog not opened');
+      }
+    });
+    expect(document.querySelector('#decision-title')?.textContent).toBe('需要先保存文档');
+    document.querySelector('[data-decision="save"]').click();
 
     await vi.waitFor(() => {
       expect(window.fucktypora.files.importImage).toHaveBeenCalledWith(
@@ -1144,6 +1207,586 @@ describe('renderer application interactions', () => {
     expect(document.querySelector('#banner-stack')?.textContent).toContain(
       '发现上次未正常保存的草稿'
     );
+  });
+
+  it('opens a Typora-style context menu on right-click and supports Ctrl+Click on links', async () => {
+    window.fucktypora.files.open = vi.fn(async () => ({
+      path: 'C:\\notes\\links.md',
+      name: 'links.md',
+      content: '访问 [官网](https://example.com)\n\n正文',
+      encoding: 'utf8',
+      bom: false,
+      mtimeMs: 10
+    }));
+    await import('../../src/renderer/app.js');
+    const openButton = await vi.waitFor(() => {
+      const button = document.querySelector('[data-action="open-document"]');
+      if (!button) throw new Error('Open button not mounted');
+      return button;
+    });
+    await vi.waitFor(() => {
+      expect(window.fucktypora.files.recent).toHaveBeenCalled();
+    });
+    openButton.click();
+    await vi.waitFor(() => {
+      expect(document.querySelector('#document-title')?.textContent).toBe('links.md');
+    });
+
+    const link = await vi.waitFor(() => {
+      const el = document.querySelector('.cm-md-link[data-link-href]');
+      if (!el) throw new Error('Link mark not rendered');
+      return el;
+    });
+    link.dispatchEvent(
+      new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true })
+    );
+    await vi.waitFor(() => {
+      expect(window.fucktypora.system.openExternal).toHaveBeenCalledWith(
+        'https://example.com'
+      );
+    });
+
+    const editorPane = document.querySelector('#editor-pane');
+    editorPane.dispatchEvent(
+      new MouseEvent('contextmenu', {
+        bubbles: true,
+        cancelable: true,
+        clientX: 120,
+        clientY: 160
+      })
+    );
+    const menu = document.querySelector('#editor-context-menu');
+    expect(menu.hidden).toBe(false);
+    const boldItem = menu.querySelector('[data-context-command="bold"]');
+    expect(boldItem).not.toBeNull();
+    boldItem.click();
+    expect(menu.hidden).toBe(true);
+  });
+
+  it('lists folder files in the sidebar and highlights the open document', async () => {
+    window.fucktypora.files.openFolder.mockResolvedValue({
+      folderPath: 'C:\\notes',
+      folderName: 'notes',
+      entries: [
+        { name: 'sub', path: 'C:\\notes\\sub', isDirectory: true },
+        { name: 'opened.md', path: 'C:\\notes\\opened.md', isDirectory: false }
+      ]
+    });
+    await import('../../src/renderer/app.js');
+    const folderButton = await vi.waitFor(() => {
+      const button = document.querySelector('[data-action="open-folder"]');
+      if (!button) throw new Error('Open folder button not mounted');
+      return button;
+    });
+
+    folderButton.click();
+
+    await vi.waitFor(() => {
+      expect(document.querySelector('#folder-section')?.hidden).toBe(false);
+    });
+    expect(document.querySelector('#folder-heading')?.textContent).toBe('notes');
+    const items = [...document.querySelectorAll('.folder-item')];
+    expect(items.map((node) => node.textContent.trim())).toEqual(['sub', 'opened.md']);
+  });
+
+  it('renders Chinese labels in the search and replace panel', async () => {
+    await import('../../src/renderer/app.js');
+    await vi.waitFor(() => {
+      expect(window.fucktypora.files.recent).toHaveBeenCalled();
+    });
+
+    // Switch to an editable mode so Replace controls are rendered too.
+    document.querySelector('[data-mode="source"]').click();
+    document.querySelector('[data-action="open-palette"]').click();
+    const findCommand = await vi.waitFor(() => {
+      const button = document.querySelector('[data-command-id="find"]');
+      if (!button) throw new Error('Find command not listed');
+      return button;
+    });
+    findCommand.click();
+
+    const searchPanel = await vi.waitFor(() => {
+      const panel = document.querySelector('.cm-search');
+      if (!panel) throw new Error('Search panel not opened');
+      return panel;
+    });
+    expect(searchPanel.querySelector('input[name="search"]')?.getAttribute('placeholder')).toBe('查找');
+    expect(searchPanel.querySelector('input[name="replace"]')?.getAttribute('placeholder')).toBe('替换');
+    expect(searchPanel.querySelector('button[name="next"]')?.textContent).toBe('下一个');
+    expect(searchPanel.querySelector('button[name="replaceAll"]')?.textContent).toBe('全部替换');
+    expect(searchPanel.textContent).toContain('区分大小写');
+  });
+
+  it('previews appearance preferences live and reverts them on cancel', async () => {
+    await import('../../src/renderer/app.js');
+    await vi.waitFor(() => {
+      expect(window.fucktypora.files.recent).toHaveBeenCalled();
+    });
+
+    expect(
+      document.documentElement.style.getPropertyValue('--fucktypora-editor-measure')
+    ).toBe('860px');
+
+    document.querySelector('[data-action="open-palette"]').click();
+    const preferenceCommand = await vi.waitFor(() => {
+      const button = document.querySelector('[data-command-id="preferences"]');
+      if (!button) throw new Error('Preferences command not listed');
+      return button;
+    });
+    preferenceCommand.click();
+
+    await vi.waitFor(() => {
+      if (!document.querySelector('#preferences-dialog')?.open) {
+        throw new Error('Preferences dialog not opened');
+      }
+    });
+
+    const fontSizeInput = document.querySelector('#pref-font-size');
+    const measureInput = document.querySelector('#pref-measure');
+    fontSizeInput.value = '22';
+    fontSizeInput.dispatchEvent(new Event('input', { bubbles: true }));
+    measureInput.value = '1040';
+    measureInput.dispatchEvent(new Event('input', { bubbles: true }));
+
+    expect(
+      document.documentElement.style.getPropertyValue('--fucktypora-editor-font-size')
+    ).toBe('22px');
+    expect(
+      document.documentElement.style.getPropertyValue('--fucktypora-editor-measure')
+    ).toBe('1040px');
+    expect(document.querySelector('#pref-font-size-value')?.textContent).toBe('22px');
+    expect(document.querySelector('#pref-measure-value')?.textContent).toBe('1040px');
+
+    document.querySelector('[data-pref-action="cancel"]').click();
+
+    expect(
+      document.documentElement.style.getPropertyValue('--fucktypora-editor-font-size')
+    ).toBe('16px');
+    expect(
+      document.documentElement.style.getPropertyValue('--fucktypora-editor-measure')
+    ).toBe('860px');
+  });
+
+  it('silently reloads clean external changes and warns on dirty conflicts', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    window.fucktypora.files.info.mockResolvedValue({
+      path: 'C:\\notes\\opened.md',
+      name: 'opened.md',
+      size: 20,
+      mtimeMs: 10
+    });
+    await import('../../src/renderer/app.js');
+    const openButton = await vi.waitFor(() => {
+      const button = document.querySelector('[data-action="open-document"]');
+      if (!button) throw new Error('Open button not mounted');
+      return button;
+    });
+    await vi.waitFor(() => {
+      expect(window.fucktypora.files.recent).toHaveBeenCalled();
+    });
+    openButton.click();
+    await vi.waitFor(() => {
+      expect(document.querySelector('#document-title')?.textContent).toBe('opened.md');
+    });
+
+    window.fucktypora.files.info.mockResolvedValue({
+      path: 'C:\\notes\\opened.md',
+      name: 'opened.md',
+      size: 30,
+      mtimeMs: 25
+    });
+    window.fucktypora.files.peek.mockResolvedValue({
+      path: 'C:\\notes\\opened.md',
+      name: 'opened.md',
+      content: '# 磁盘外部更新',
+      encoding: 'utf8',
+      bom: false,
+      mtimeMs: 25
+    });
+
+    await vi.advanceTimersByTimeAsync(3100);
+
+    await vi.waitFor(() => {
+      expect(document.querySelector('.cm-content')?.textContent).toContain('磁盘外部更新');
+    });
+    expect(document.querySelector('.banner-external')).toBeNull();
+    expect(document.querySelector('#status-message')?.textContent).toContain('自动重新载入');
+
+    // Now simulate a local edit so the document becomes dirty before the next external change.
+    document.querySelector('[data-action="open-palette"]').click();
+    const boldCommand = await vi.waitFor(() => {
+      const button = document.querySelector('[data-command-id="bold"]');
+      if (!button) throw new Error('Bold command not listed');
+      return button;
+    });
+    boldCommand.click();
+    await vi.waitFor(() => {
+      expect(document.querySelector('#save-state')?.textContent).toBe('未保存');
+    });
+
+    window.fucktypora.files.info.mockResolvedValue({
+      path: 'C:\\notes\\opened.md',
+      name: 'opened.md',
+      size: 40,
+      mtimeMs: 40
+    });
+    window.fucktypora.files.peek.mockResolvedValue({
+      path: 'C:\\notes\\opened.md',
+      name: 'opened.md',
+      content: '# 磁盘再次更新',
+      encoding: 'utf8',
+      bom: false,
+      mtimeMs: 40
+    });
+
+    await vi.advanceTimersByTimeAsync(3100);
+
+    await vi.waitFor(() => {
+      expect(document.querySelector('.banner-external')).not.toBeNull();
+    });
+  });
+
+  it('shows a deleted-file banner and marks title when the file vanishes on disk', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    window.fucktypora.files.info.mockResolvedValue({
+      path: 'C:\\notes\\opened.md',
+      name: 'opened.md',
+      size: 20,
+      mtimeMs: 10
+    });
+    await import('../../src/renderer/app.js');
+    const openButton = await vi.waitFor(() => {
+      const button = document.querySelector('[data-action="open-document"]');
+      if (!button) throw new Error('Open button not mounted');
+      return button;
+    });
+    await vi.waitFor(() => {
+      expect(window.fucktypora.files.recent).toHaveBeenCalled();
+    });
+    openButton.click();
+    await vi.waitFor(() => {
+      expect(document.querySelector('#document-title')?.textContent).toBe('opened.md');
+    });
+
+    window.fucktypora.files.info.mockResolvedValue(null);
+    await vi.advanceTimersByTimeAsync(3100);
+
+    await vi.waitFor(() => {
+      expect(document.querySelector('.banner-deleted')).not.toBeNull();
+    });
+    expect(
+      document.querySelector('#document-title')?.classList.contains('is-deleted')
+    ).toBe(true);
+    expect(
+      document.querySelector('[data-action="save-as-deleted"]')?.textContent
+    ).toBe('另存为');
+  });
+
+  it('displays selection word and character counts in the status bar', async () => {
+    await import('../../src/renderer/app.js');
+    const openButton = await vi.waitFor(() => {
+      const button = document.querySelector('[data-action="open-document"]');
+      if (!button) throw new Error('Open button not mounted');
+      return button;
+    });
+    await vi.waitFor(() => {
+      expect(window.fucktypora.files.recent).toHaveBeenCalled();
+    });
+    openButton.click();
+    await vi.waitFor(() => {
+      expect(document.querySelector('#document-title')?.textContent).toBe('opened.md');
+    });
+
+    const selectionCount = document.querySelector('#selection-count');
+    expect(selectionCount?.hidden).toBe(true);
+
+    document.querySelector('[data-action="open-palette"]').click();
+    const selectLineCommand = await vi.waitFor(() => {
+      const button = document.querySelector('[data-command-id="select-line"]');
+      if (!button) throw new Error('Select line command not listed');
+      return button;
+    });
+    selectLineCommand.click();
+
+    await vi.waitFor(() => {
+      expect(selectionCount?.hidden).toBe(false);
+    });
+    expect(selectionCount?.textContent).toMatch(/^已选 \d+ 字词 · \d+ 字符$/);
+  });
+
+  it('opens multiple documents as tabs and preserves unsaved edits across switches', async () => {
+    window.fucktypora.files.open
+      .mockResolvedValueOnce({
+        path: 'C:\\notes\\first.md',
+        name: 'first.md',
+        content: '# 第一篇',
+        encoding: 'utf8',
+        bom: false,
+        mtimeMs: 10
+      })
+      .mockResolvedValueOnce({
+        path: 'C:\\notes\\second.md',
+        name: 'second.md',
+        content: '# 第二篇',
+        encoding: 'utf8',
+        bom: false,
+        mtimeMs: 20
+      });
+
+    await import('../../src/renderer/app.js');
+    const openButton = await vi.waitFor(() => {
+      const button = document.querySelector('[data-action="open-document"]');
+      if (!button) throw new Error('Open button not mounted');
+      return button;
+    });
+    await vi.waitFor(() => {
+      expect(window.fucktypora.files.recent).toHaveBeenCalled();
+    });
+
+    openButton.click();
+    await vi.waitFor(() => {
+      expect(document.querySelector('#document-title')?.textContent).toBe('first.md');
+    });
+
+    // Make tab 1 dirty before opening tab 2.
+    document.querySelector('[data-action="open-palette"]').click();
+    const boldCmd = await vi.waitFor(() => {
+      const btn = document.querySelector('[data-command-id="bold"]');
+      if (!btn) throw new Error('Bold not listed');
+      return btn;
+    });
+    boldCmd.click();
+    await vi.waitFor(() => {
+      expect(document.querySelector('#save-state')?.textContent).toBe('未保存');
+    });
+
+    // Opening a second file creates a tab without prompting to save tab 1.
+    openButton.click();
+    await vi.waitFor(() => {
+      expect(document.querySelector('#document-title')?.textContent).toBe('second.md');
+    });
+    expect(document.querySelector('#decision-dialog')?.open).toBeFalsy();
+
+    const tabBar = document.querySelector('#tab-bar');
+    expect(tabBar?.hidden).toBe(false);
+    const tabButtons = [...tabBar.querySelectorAll('[data-tab-id]')];
+    expect(tabButtons.map((b) => b.querySelector('.tab-title')?.textContent)).toEqual([
+      'first.md',
+      'second.md'
+    ]);
+
+    tabButtons[0].click();
+    await vi.waitFor(() => {
+      expect(document.querySelector('#document-title')?.textContent).toBe('first.md');
+    });
+    expect(document.querySelector('.cm-md-strong')?.textContent).toBe('粗体');
+    expect(document.querySelector('.cm-content')?.textContent).toContain('粗体');
+
+    // Closing dirty tab prompts the decision dialog.
+    tabBar.querySelector('[data-close-tab]')?.click();
+    await vi.waitFor(() => {
+      expect(document.querySelector('#decision-dialog')?.open).toBe(true);
+    });
+    document.querySelector('[data-decision="discard"]').click();
+    await vi.waitFor(() => {
+      expect(document.querySelector('#document-title')?.textContent).toBe('second.md');
+    });
+    expect(tabBar.hidden).toBe(true);
+  });
+
+  it('supports Ctrl+P quick open, pinyin command matching, @ heading jump, and : line jump', async () => {
+    window.fucktypora.files.recent.mockResolvedValue([
+      { name: 'notes.md', path: 'C:\\work\\notes.md', openedAt: Date.now() }
+    ]);
+    window.fucktypora.files.openPath.mockResolvedValue({
+      path: 'C:\\work\\notes.md',
+      name: 'notes.md',
+      content: '# 开头\n\n第3行内容\n\n## 目标章节',
+      encoding: 'utf8',
+      bom: false,
+      mtimeMs: 10
+    });
+
+    await import('../../src/renderer/app.js');
+    await vi.waitFor(() => {
+      expect(window.fucktypora.files.recent).toHaveBeenCalled();
+    });
+
+    // Quick Open via Ctrl+P
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'p', code: 'KeyP', ctrlKey: true, bubbles: true })
+    );
+    const quickOpenItem = await vi.waitFor(() => {
+      const el = [...document.querySelectorAll('[data-quick-open-path]')].find(
+        (node) => node.dataset.quickOpenPath === 'C:\\work\\notes.md'
+      );
+      if (!el) throw new Error('Quick open entry not rendered');
+      return el;
+    });
+    quickOpenItem.click();
+    await vi.waitFor(() => {
+      expect(document.querySelector('#document-title')?.textContent).toBe('notes.md');
+    });
+
+    // Pinyin fuzzy search in command palette ("jc" -> 加粗)
+    document.querySelector('[data-action="open-palette"]').click();
+    const commandInput = document.querySelector('#command-input');
+    commandInput.value = 'jc';
+    commandInput.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(
+      document.querySelector('[data-command-id="bold"]')?.textContent
+    ).toContain('加粗');
+
+    // @ heading jump
+    commandInput.value = '@目标';
+    commandInput.dispatchEvent(new Event('input', { bubbles: true }));
+    const headingItem = document.querySelector('[data-palette-line="5"]');
+    expect(headingItem?.textContent).toContain('目标章节');
+    headingItem.click();
+    await vi.waitFor(() => {
+      expect(document.querySelector('#cursor-position')?.textContent).toContain('第 5 行');
+    });
+
+    // : line jump
+    document.querySelector('[data-action="open-palette"]').click();
+    commandInput.value = ':3';
+    commandInput.dispatchEvent(new Event('input', { bubbles: true }));
+    const lineItem = document.querySelector('[data-palette-line="3"]');
+    expect(lineItem).not.toBeNull();
+    lineItem.click();
+    await vi.waitFor(() => {
+      expect(document.querySelector('#cursor-position')?.textContent).toContain('第 3 行');
+    });
+  });
+
+  it('filters and collapses outline headings and shows reading time', async () => {
+    window.fucktypora.files.open.mockResolvedValue({
+      path: 'C:\\notes\\outline.md',
+      name: 'outline.md',
+      content: '# 第一章\n\n## 子节一\n\n## 子节二\n\n# 第二章',
+      encoding: 'utf8',
+      bom: false,
+      mtimeMs: 10
+    });
+
+    await import('../../src/renderer/app.js');
+    const openButton = await vi.waitFor(() => {
+      const btn = document.querySelector('[data-action="open-document"]');
+      if (!btn) throw new Error('Open button missing');
+      return btn;
+    });
+    await vi.waitFor(() => {
+      expect(window.fucktypora.files.recent).toHaveBeenCalled();
+    });
+    openButton.click();
+    await vi.waitFor(() => {
+      expect(document.querySelector('#document-title')?.textContent).toBe('outline.md');
+    });
+
+    expect(document.querySelector('#reading-time')?.hidden).toBe(false);
+    expect(document.querySelector('#reading-time')?.textContent).toBe('约 1 分钟阅读');
+
+    document.querySelector('[data-sidebar-tab="outline"]').click();
+    expect(document.querySelectorAll('.outline-item')).toHaveLength(4);
+
+    // Collapse Chapter 1
+    document.querySelector('[data-outline-toggle="1"]').click();
+    expect(
+      [...document.querySelectorAll('.outline-item')].map((el) => el.textContent)
+    ).toEqual(['第一章', '第二章']);
+
+    // Filter outline
+    const outlineFilter = document.querySelector('#outline-filter');
+    outlineFilter.value = '子节二';
+    outlineFilter.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(
+      [...document.querySelectorAll('.outline-item')].map((el) => el.textContent)
+    ).toEqual(['子节二']);
+  });
+
+  it('expands subdirectories in folder tree and filters files', async () => {
+    window.fucktypora.files.openFolder.mockResolvedValue({
+      folderPath: 'C:\\notes',
+      folderName: 'notes',
+      entries: [
+        { name: 'sub', path: 'C:\\notes\\sub', isDirectory: true },
+        { name: 'root.md', path: 'C:\\notes\\root.md', isDirectory: false }
+      ]
+    });
+    window.fucktypora.files.listFolder.mockResolvedValue({
+      folderPath: 'C:\\notes\\sub',
+      folderName: 'sub',
+      entries: [
+        { name: 'child.md', path: 'C:\\notes\\sub\\child.md', isDirectory: false }
+      ]
+    });
+
+    await import('../../src/renderer/app.js');
+    const folderButton = await vi.waitFor(() => {
+      const button = document.querySelector('[data-action="open-folder"]');
+      if (!button) throw new Error('Open folder button missing');
+      return button;
+    });
+    const findFolderItem = (targetPath) =>
+      [...document.querySelectorAll('[data-folder-path]')].find(
+        (node) => node.dataset.folderPath === targetPath
+      ) ?? null;
+
+    folderButton.click();
+    await vi.waitFor(() => {
+      expect(findFolderItem('C:\\notes\\sub')).not.toBeNull();
+    });
+
+    findFolderItem('C:\\notes\\sub').click();
+    await vi.waitFor(() => {
+      expect(findFolderItem('C:\\notes\\sub\\child.md')).not.toBeNull();
+    });
+
+    const folderFilter = document.querySelector('#folder-filter');
+    folderFilter.value = 'child';
+    folderFilter.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(findFolderItem('C:\\notes\\root.md')).toBeNull();
+    expect(findFolderItem('C:\\notes\\sub\\child.md')).not.toBeNull();
+  });
+
+  it('follows system theme when set to system and persists behavior settings separately', async () => {
+    window.matchMedia = vi.fn((query) => ({
+      matches: query === '(prefers-color-scheme: dark)',
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn()
+    }));
+
+    await import('../../src/renderer/app.js');
+    await vi.waitFor(() => {
+      expect(window.fucktypora.files.recent).toHaveBeenCalled();
+    });
+
+    expect(document.querySelector('#app-frame')?.dataset.theme).toBe('dark');
+
+    document.querySelector('[data-action="open-palette"]').click();
+    const prefCmd = await vi.waitFor(() => {
+      const btn = document.querySelector('[data-command-id="preferences"]');
+      if (!btn) throw new Error('Preferences not listed');
+      return btn;
+    });
+    prefCmd.click();
+
+    await vi.waitFor(() => {
+      expect(document.querySelector('#preferences-dialog')?.open).toBe(true);
+    });
+    document.querySelector('#pref-auto-save').checked = true;
+    document.querySelector('#pref-spellcheck').checked = true;
+    document.querySelector('#preferences-dialog form').dispatchEvent(
+      new Event('submit', { bubbles: true, cancelable: true })
+    );
+
+    expect(JSON.parse(localStorage.getItem('fucktypora-settings'))).toMatchObject({
+      autoPair: true,
+      autoSave: true,
+      restoreSession: true,
+      spellcheck: true
+    });
+    expect(window.fucktypora.system.setSpellCheck).toHaveBeenCalledWith(true);
   });
 
 });

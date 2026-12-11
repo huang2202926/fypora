@@ -1,22 +1,41 @@
+import { redo, undo } from '@codemirror/commands';
 import { openSearchPanel } from '@codemirror/search';
 import { EditorView } from '@codemirror/view';
 import {
+  clearInlineFormatting,
+  insertCodeBlock,
+  insertLineBelow,
   insertLink,
+  insertTable,
   jumpToLine,
+  selectCurrentLine,
+  setHeadingLevel,
+  toggleBlockquote,
+  toggleList,
   toggleTaskAtCursor,
   wrapSelection
 } from './commands.js';
 import { attemptDocumentOpen } from './document-open.js';
 import {
-  isFileTooLargeError,
-  isStaleFileError,
-  stripErrorMarker
+  formatOpenError,
+  formatSaveError,
+  isStaleFileError
 } from '../shared/errors.js';
 import { createEditor } from './editor.js';
+import { buildExportHtml } from './export-html.js';
+import { fuzzyScore } from './fuzzy-match.js';
 import { shouldEnableInstantPreview } from './instant-preview.js';
+import { hydrateMermaidInHtml, renderMermaidSvg } from './mermaid-renderer.js';
 import { extractHeadings, resolveHeadingAtLine } from './outline.js';
-import { renderMarkdown } from './preview.js';
+import { renderMarkdown, slugifyHeading } from './preview.js';
 import { createRecoveryCoordinator } from './recovery-coordinator.js';
+import {
+  createTab,
+  findTabByPath,
+  getNextActiveTabId,
+  hasDirtyTabs,
+  isDisposableUntitledTab
+} from './tab-store.js';
 import brandMarkUrl from './assets/fucktypora-mark.png';
 import {
   addWarning,
@@ -33,6 +52,8 @@ import {
 } from './state.js';
 import {
   createPlainTextElement,
+  getCompactDirectory,
+  getParentDirectory,
   renderRecentList
 } from './ui-render.js';
 
@@ -56,7 +77,17 @@ const icon = (name) => {
     command:
       '<path d="M9 6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3z"/>',
     close: '<path d="m6 6 12 12M18 6 6 18"/>',
-    file: '<path d="M6 3h8l4 4v14H6zM14 3v5h5"/>'
+    file: '<path d="M6 3h8l4 4v14H6zM14 3v5h5"/>',
+    code: '<path d="m9 8-4 4 4 4M15 8l4 4-4 4"/>',
+    folderOpen: '<path d="M3.5 7.5h6l2 2h9v8.5h-17z"/><path d="M6 12.5h12"/>',
+    sliders:
+      '<path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="11" cy="18" r="2"/>',
+    chevronRight: '<path d="m9 6 6 6-6 6"/>',
+    chevronDown: '<path d="m6 9 6 6 6-6"/>',
+    refresh:
+      '<path d="M20 11a8 8 0 0 0-14.5-3.5M4 4v4h4M4 13a8 8 0 0 0 14.5 3.5M20 20v-4h-4"/>',
+    trash: '<path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13"/>',
+    edit: '<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>'
   };
   return `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${icons[name]}</svg>`;
 };
@@ -101,11 +132,25 @@ root.innerHTML = `
         data-sidebar-panel="files" aria-labelledby="sidebar-tab-files">
         <div class="sidebar-primary-actions">
           <button class="wide-button" type="button" data-action="new-document">${icon('plus')}新建文档</button>
-          <button class="wide-button secondary" type="button" data-action="open-document">${icon('folder')}打开文件</button>
+          <button class="wide-button secondary" type="button" data-action="open-document">${icon('file')}打开文件</button>
+          <button class="wide-button secondary" type="button" data-action="open-folder">${icon('folderOpen')}打开文件夹</button>
         </div>
+        <section class="sidebar-section folder-section" id="folder-section" aria-labelledby="folder-heading" hidden>
+          <div class="section-heading-row">
+            <h2 id="folder-heading">文件夹</h2>
+            <div class="folder-header-actions">
+              <button type="button" class="folder-action-button" data-action="folder-new-file" title="在此新建文档" aria-label="在此新建文档">${icon('plus')}</button>
+              <button type="button" class="folder-action-button" data-action="folder-refresh" title="刷新文件夹" aria-label="刷新文件夹">${icon('refresh')}</button>
+              <button type="button" class="folder-up-button" id="folder-up-button" data-action="folder-up" title="上级目录" aria-label="上级目录" hidden>↑</button>
+            </div>
+          </div>
+          <input id="folder-filter" class="sidebar-filter" type="search" placeholder="筛选文件…" aria-label="筛选文件夹中的文档" />
+          <div class="folder-list" id="folder-list"></div>
+        </section>
         <section class="sidebar-section recent-section" aria-labelledby="recent-heading">
           <div class="section-heading-row">
             <h2 id="recent-heading">最近文档</h2>
+            <button type="button" class="section-text-button" id="clear-recent-button" data-action="clear-recent" hidden>清空</button>
           </div>
           <div class="recent-list" id="recent-list"></div>
         </section>
@@ -117,6 +162,7 @@ root.innerHTML = `
             <h2 id="outline-heading">文档大纲</h2>
             <span id="outline-count">0</span>
           </div>
+          <input id="outline-filter" class="sidebar-filter" type="search" placeholder="筛选标题…" aria-label="筛选文档大纲" />
           <nav aria-label="文档标题导航">
             <ol class="outline-list" id="outline-list"></ol>
           </nav>
@@ -138,6 +184,7 @@ root.innerHTML = `
     ></div>
 
     <main class="main-workspace" id="main-workspace">
+      <div class="tab-bar" id="tab-bar" role="tablist" aria-label="已打开文档" hidden></div>
       <div class="banner-stack" id="banner-stack" aria-live="polite"></div>
       <div class="workspace-grid" id="workspace-grid">
         <section class="editor-pane" id="editor-pane" aria-label="Markdown 编辑区">
@@ -171,12 +218,17 @@ root.innerHTML = `
     </main>
 
     <footer class="status-bar" id="status-bar">
-      <span id="status-message" role="status" aria-live="polite">准备写作</span>
+      <div class="status-leading">
+        <button class="status-icon-button" type="button" data-action="toggle-source-mode" aria-label="切换源码模式 (Ctrl+/)" title="切换源码模式 (Ctrl+/)" aria-pressed="false">${icon('code')}</button>
+        <span id="status-message" role="status" aria-live="polite">准备写作</span>
+      </div>
       <div class="status-metrics">
         <span id="editing-hint" class="editing-hint" hidden></span>
+        <span id="selection-count" class="selection-count" hidden></span>
         <span id="cursor-position">第 1 行，第 1 列</span>
         <span id="character-count">0 字符</span>
         <span id="word-count">0 字词</span>
+        <span id="reading-time" class="reading-time" hidden></span>
         <span id="save-state" role="status" aria-live="polite">已保存</span>
       </div>
     </footer>
@@ -198,24 +250,55 @@ root.innerHTML = `
 
     <dialog class="preferences-dialog" id="preferences-dialog" aria-labelledby="preferences-title">
       <form method="dialog" class="dialog-card preferences-card">
-        <div class="dialog-icon" aria-hidden="true">${icon('typewriter')}</div>
+        <div class="dialog-icon" aria-hidden="true">${icon('sliders')}</div>
         <div class="preferences-fields">
           <h2 id="preferences-title">外观偏好</h2>
           <label class="preference-row">
             <span>正文字号</span>
-            <input id="pref-font-size" type="number" min="14" max="24" step="1" />
+            <div class="preference-control">
+              <input id="pref-font-size" type="range" min="14" max="24" step="1" />
+              <output id="pref-font-size-value" class="preference-value">16px</output>
+            </div>
           </label>
           <label class="preference-row">
             <span>行宽（像素）</span>
-            <input id="pref-measure" type="number" min="560" max="1000" step="20" />
+            <div class="preference-control">
+              <input id="pref-measure" type="range" min="560" max="2400" step="20" />
+              <output id="pref-measure-value" class="preference-value">860px</output>
+            </div>
           </label>
           <label class="preference-row">
             <span>正文字体</span>
             <select id="pref-font">
+              <option value="sans">无衬线（现代简洁，推荐）</option>
               <option value="serif">衬线（Georgia / 宋体）</option>
-              <option value="sans">无衬线（Segoe UI / 雅黑）</option>
               <option value="mono">等宽（Cascadia Mono）</option>
             </select>
+          </label>
+          <label class="preference-row">
+            <span>外观主题</span>
+            <select id="pref-theme">
+              <option value="system">跟随系统</option>
+              <option value="light">浅色</option>
+              <option value="dark">深色</option>
+            </select>
+          </label>
+          <div class="preferences-section-title">写作与保存</div>
+          <label class="preference-checkbox-row">
+            <input id="pref-auto-pair" type="checkbox" />
+            <span>自动闭合括号与引号</span>
+          </label>
+          <label class="preference-checkbox-row">
+            <input id="pref-auto-save" type="checkbox" />
+            <span>停止输入 1.5 秒后自动保存到磁盘</span>
+          </label>
+          <label class="preference-checkbox-row">
+            <input id="pref-restore-session" type="checkbox" />
+            <span>启动时恢复上次打开的文档与文件夹</span>
+          </label>
+          <label class="preference-checkbox-row">
+            <input id="pref-spellcheck" type="checkbox" />
+            <span>英文拼写检查</span>
           </label>
         </div>
         <div class="dialog-actions">
@@ -231,7 +314,7 @@ root.innerHTML = `
         <div class="command-search-row">
           ${icon('command')}
           <label class="sr-only" for="command-input">搜索命令</label>
-          <input id="command-input" type="search" placeholder="输入命令名称…" autocomplete="off" />
+          <input id="command-input" type="search" placeholder="输入命令、@ 跳转标题、: 跳转行号…" autocomplete="off" />
           <kbd>Esc</kbd>
         </div>
         <h2 class="sr-only" id="command-title">命令面板</h2>
@@ -239,9 +322,40 @@ root.innerHTML = `
       </div>
     </dialog>
 
+    <dialog class="command-dialog" id="quick-open-dialog" aria-labelledby="quick-open-title">
+      <div class="command-card">
+        <div class="command-search-row">
+          ${icon('file')}
+          <label class="sr-only" for="quick-open-input">快速打开文档</label>
+          <input id="quick-open-input" type="search" placeholder="输入文件名或路径快速打开…" autocomplete="off" />
+          <kbd>Esc</kbd>
+        </div>
+        <h2 class="sr-only" id="quick-open-title">快速打开文档</h2>
+        <div class="command-list" id="quick-open-list" role="listbox" aria-label="快速打开列表"></div>
+      </div>
+    </dialog>
+
+    <dialog class="decision-dialog" id="input-dialog" aria-labelledby="input-dialog-title">
+      <form method="dialog" class="dialog-card preferences-card">
+        <div class="dialog-icon" aria-hidden="true">${icon('edit')}</div>
+        <div class="preferences-fields">
+          <h2 id="input-dialog-title">输入名称</h2>
+          <label class="preference-row">
+            <span id="input-dialog-label">名称</span>
+            <input id="input-dialog-field" type="text" autocomplete="off" />
+          </label>
+        </div>
+        <div class="dialog-actions">
+          <button type="button" class="secondary-button" data-input-action="cancel">取消</button>
+          <button type="submit" class="primary-button" data-input-action="confirm">确定</button>
+        </div>
+      </form>
+    </dialog>
+
     <div class="drop-overlay" id="drop-overlay" aria-hidden="true">
-      <div>${icon('download')}<span>松开以打开文档，或把图片插入当前文档</span></div>
+      <div>${icon('download')}<span id="drop-overlay-label">松开以打开文档，或把图片插入当前文档</span></div>
     </div>
+    <div class="context-menu" id="editor-context-menu" role="menu" aria-label="编辑操作" hidden></div>
   </div>
 `;
 
@@ -257,7 +371,15 @@ const elements = {
   modeButtons: [...document.querySelectorAll('.mode-switcher button[data-mode]')],
   outline: document.querySelector('#outline-list'),
   outlineCount: document.querySelector('#outline-count'),
+  outlineFilter: document.querySelector('#outline-filter'),
+  folderSection: document.querySelector('#folder-section'),
+  folderHeading: document.querySelector('#folder-heading'),
+  folderUp: document.querySelector('#folder-up-button'),
+  folderFilter: document.querySelector('#folder-filter'),
+  folderList: document.querySelector('#folder-list'),
   recent: document.querySelector('#recent-list'),
+  clearRecentButton: document.querySelector('#clear-recent-button'),
+  tabBar: document.querySelector('#tab-bar'),
   bannerStack: document.querySelector('#banner-stack'),
   editorHost: document.querySelector('#editor-host'),
   editorEmpty: document.querySelector('#editor-empty'),
@@ -268,9 +390,11 @@ const elements = {
   preview: document.querySelector('#preview-content'),
   statusMessage: document.querySelector('#status-message'),
   editingHint: document.querySelector('#editing-hint'),
+  selectionCount: document.querySelector('#selection-count'),
   cursor: document.querySelector('#cursor-position'),
   characterCount: document.querySelector('#character-count'),
   wordCount: document.querySelector('#word-count'),
+  readingTime: document.querySelector('#reading-time'),
   saveState: document.querySelector('#save-state'),
   decisionDialog: document.querySelector('#decision-dialog'),
   decisionTitle: document.querySelector('#decision-title'),
@@ -280,12 +404,28 @@ const elements = {
   decisionCancel: document.querySelector('#decision-cancel'),
   preferences: document.querySelector('#preferences-dialog'),
   prefFontSize: document.querySelector('#pref-font-size'),
+  prefFontSizeValue: document.querySelector('#pref-font-size-value'),
   prefMeasure: document.querySelector('#pref-measure'),
+  prefMeasureValue: document.querySelector('#pref-measure-value'),
   prefFont: document.querySelector('#pref-font'),
+  prefTheme: document.querySelector('#pref-theme'),
+  prefAutoPair: document.querySelector('#pref-auto-pair'),
+  prefAutoSave: document.querySelector('#pref-auto-save'),
+  prefRestoreSession: document.querySelector('#pref-restore-session'),
+  prefSpellcheck: document.querySelector('#pref-spellcheck'),
   palette: document.querySelector('#command-palette'),
   commandInput: document.querySelector('#command-input'),
   commandList: document.querySelector('#command-list'),
-  dropOverlay: document.querySelector('#drop-overlay')
+  quickOpenDialog: document.querySelector('#quick-open-dialog'),
+  quickOpenInput: document.querySelector('#quick-open-input'),
+  quickOpenList: document.querySelector('#quick-open-list'),
+  inputDialog: document.querySelector('#input-dialog'),
+  inputDialogTitle: document.querySelector('#input-dialog-title'),
+  inputDialogLabel: document.querySelector('#input-dialog-label'),
+  inputDialogField: document.querySelector('#input-dialog-field'),
+  dropOverlay: document.querySelector('#drop-overlay'),
+  dropOverlayLabel: document.querySelector('#drop-overlay-label'),
+  contextMenu: document.querySelector('#editor-context-menu')
 };
 
 const desktop = window.fucktypora;
@@ -294,9 +434,18 @@ let editor = null;
 let applyingEditorValue = false;
 let lastDirtySignal = null;
 let currentRecoveryId = createRecoveryId();
+let tabs = [createTab(state, { id: 'tab-initial', recoveryId: currentRecoveryId })];
+let activeTabId = 'tab-initial';
 let recoveryEntries = [];
 let recentEntries = [];
+let activeFolder = null;
+let folderPinnedByUser = false;
+const expandedFolders = new Map();
+let folderFilterQuery = '';
+let outlineFilterQuery = '';
+const collapsedOutlineLines = new Set();
 let recoveryTimer = null;
+let autoSaveTimer = null;
 let outlineTimer = null;
 let previewTimer = null;
 let editorScrollFrame = null;
@@ -307,29 +456,48 @@ const scrollFrameFallbackMs = 24;
 let externalTimer = null;
 let externalCheckBusy = false;
 let statsTimer = null;
+let previewRenderGeneration = 0;
 let lastCountedContent = null;
 const resolveImageCache = new Map();
 let externalDiskDocument = null;
 let decisionResolver = null;
 let decisionInvoker = null;
+let inputResolver = null;
+let inputInvoker = null;
 let responsiveSidebarAutoCollapsed = false;
 let focusSidebarSnapshot = null;
 let splitRatio = 52;
 let sidebarWidth = 248;
 let commandSelectionIndex = 0;
+let quickOpenSelectionIndex = 0;
+let quickOpenEntries = [];
+let recentCommandIds = [];
+let themeMode = 'system';
+let preferencesSnapshot = null;
+let settingsSnapshot = null;
+let themeSnapshot = null;
+let dragDepth = 0;
 const DEFAULT_PREFERENCES = Object.freeze({
-  fontSize: 17,
-  measure: 760,
-  font: 'serif'
+  fontSize: 16,
+  measure: 860,
+  font: 'sans'
 });
+const DEFAULT_SETTINGS = Object.freeze({
+  autoPair: true,
+  autoSave: false,
+  restoreSession: true,
+  spellcheck: false
+});
+let editorSettings = { ...DEFAULT_SETTINGS };
 const FONT_STACKS = Object.freeze({
+  sans: '"Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", sans-serif',
   serif: 'Georgia, "Noto Serif SC", "Songti SC", "STSong", serif',
-  sans: '"Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif',
   mono: '"Cascadia Mono", Consolas, "SFMono-Regular", monospace'
 });
 const SIDEBAR_MIN_WIDTH = 180;
 const SIDEBAR_MAX_WIDTH = 640;
 const narrowLayoutQuery = window.matchMedia('(max-width: 980px)');
+const prefersDarkQuery = window.matchMedia('(prefers-color-scheme: dark)');
 const recoveryCoordinator = createRecoveryCoordinator();
 
 function createRecoveryId() {
@@ -348,7 +516,7 @@ function normalizePreferences(value) {
         ? fontSize
         : DEFAULT_PREFERENCES.fontSize,
     measure:
-      Number.isFinite(measure) && measure >= 560 && measure <= 1000
+      Number.isFinite(measure) && measure >= 560 && measure <= 2400
         ? measure
         : DEFAULT_PREFERENCES.measure,
     font: Object.hasOwn(FONT_STACKS, value?.font)
@@ -383,30 +551,143 @@ function writeStoredPreferences(preferences) {
   }
 }
 
+function syncPreferenceOutputs(preferences) {
+  if (elements.prefFontSizeValue) {
+    elements.prefFontSizeValue.textContent = `${preferences.fontSize}px`;
+  }
+  if (elements.prefMeasureValue) {
+    elements.prefMeasureValue.textContent = `${preferences.measure}px`;
+  }
+}
+
+function normalizeSettings(value) {
+  return {
+    autoPair:
+      typeof value?.autoPair === 'boolean'
+        ? value.autoPair
+        : DEFAULT_SETTINGS.autoPair,
+    autoSave:
+      typeof value?.autoSave === 'boolean'
+        ? value.autoSave
+        : DEFAULT_SETTINGS.autoSave,
+    restoreSession:
+      typeof value?.restoreSession === 'boolean'
+        ? value.restoreSession
+        : DEFAULT_SETTINGS.restoreSession,
+    spellcheck:
+      typeof value?.spellcheck === 'boolean'
+        ? value.spellcheck
+        : DEFAULT_SETTINGS.spellcheck
+  };
+}
+
+function readStoredSettings() {
+  try {
+    const raw = localStorage.getItem('fucktypora-settings');
+    return normalizeSettings(raw ? JSON.parse(raw) : {});
+  } catch {
+    return { ...DEFAULT_SETTINGS };
+  }
+}
+
+function writeStoredSettings(settings) {
+  try {
+    localStorage.setItem('fucktypora-settings', JSON.stringify(settings));
+  } catch {
+    // Settings persistence is optional when storage is unavailable.
+  }
+}
+
+function applySettings(settings) {
+  const safe = normalizeSettings(settings);
+  editorSettings = safe;
+  editor?.setAutoPair?.(safe.autoPair);
+  if (editor?.view?.contentDOM) {
+    editor.view.contentDOM.setAttribute('spellcheck', String(safe.spellcheck));
+  }
+  desktop?.system?.setSpellCheck?.(safe.spellcheck);
+  return safe;
+}
+
+function readPreferencesFromForm() {
+  return normalizePreferences({
+    fontSize: elements.prefFontSize.value,
+    measure: elements.prefMeasure.value,
+    font: elements.prefFont.value
+  });
+}
+
+function readSettingsFromForm() {
+  return normalizeSettings({
+    autoPair: elements.prefAutoPair?.checked ?? DEFAULT_SETTINGS.autoPair,
+    autoSave: elements.prefAutoSave?.checked ?? DEFAULT_SETTINGS.autoSave,
+    restoreSession:
+      elements.prefRestoreSession?.checked ?? DEFAULT_SETTINGS.restoreSession,
+    spellcheck: elements.prefSpellcheck?.checked ?? DEFAULT_SETTINGS.spellcheck
+  });
+}
+
+function previewPreferencesFromForm() {
+  const next = readPreferencesFromForm();
+  syncPreferenceOutputs(next);
+  applyPreferences(next);
+  if (elements.prefTheme) {
+    applyTheme(elements.prefTheme.value, { persist: false });
+  }
+}
+
 function openPreferences() {
   const preferences = readStoredPreferences();
+  const settings = readStoredSettings();
+  preferencesSnapshot = preferences;
+  settingsSnapshot = settings;
+  themeSnapshot = themeMode;
+
   elements.prefFontSize.value = String(preferences.fontSize);
   elements.prefMeasure.value = String(preferences.measure);
   elements.prefFont.value = preferences.font;
+  if (elements.prefTheme) elements.prefTheme.value = themeMode;
+  if (elements.prefAutoPair) elements.prefAutoPair.checked = settings.autoPair;
+  if (elements.prefAutoSave) elements.prefAutoSave.checked = settings.autoSave;
+  if (elements.prefRestoreSession) {
+    elements.prefRestoreSession.checked = settings.restoreSession;
+  }
+  if (elements.prefSpellcheck) {
+    elements.prefSpellcheck.checked = settings.spellcheck;
+  }
+  syncPreferenceOutputs(preferences);
   if (!elements.preferences.open) elements.preferences.showModal();
   elements.prefFontSize.focus();
   return true;
 }
 
-function closePreferences() {
+function closePreferences({ revert = false } = {}) {
+  if (revert) {
+    if (preferencesSnapshot) applyPreferences(preferencesSnapshot);
+    if (settingsSnapshot) applySettings(settingsSnapshot);
+    if (themeSnapshot) applyTheme(themeSnapshot, { persist: false });
+  }
+  preferencesSnapshot = null;
+  settingsSnapshot = null;
+  themeSnapshot = null;
   if (elements.preferences.open) elements.preferences.close();
   editor?.focus();
 }
 
 function applyPreferencesFromForm() {
-  const preferences = normalizePreferences({
-    fontSize: elements.prefFontSize.value,
-    measure: elements.prefMeasure.value,
-    font: elements.prefFont.value
-  });
+  const preferences = readPreferencesFromForm();
+  const settings = readSettingsFromForm();
   applyPreferences(preferences);
   writeStoredPreferences(preferences);
-  closePreferences();
+  applySettings(settings);
+  writeStoredSettings(settings);
+  if (elements.prefTheme) {
+    applyTheme(elements.prefTheme.value, { persist: true });
+  }
+  preferencesSnapshot = null;
+  settingsSnapshot = null;
+  themeSnapshot = null;
+  closePreferences({ revert: false });
   setStatus('外观偏好已保存');
 }
 
@@ -444,10 +725,27 @@ function reportError(context, error) {
   renderBanners();
 }
 
+function syncActiveTabSnapshot() {
+  const activeTab = tabs.find((tab) => tab.id === activeTabId);
+  if (!activeTab) return;
+  const currentContent = editor ? editor.getValue() : state.content;
+  if (currentContent !== state.content) {
+    state = updateContent(state, currentContent);
+  }
+  activeTab.state = state;
+  activeTab.recoveryId = currentRecoveryId;
+  if (editor?.view) {
+    activeTab.scrollTop = editor.view.scrollDOM.scrollTop;
+    activeTab.selectionAnchor = editor.view.state.selection.main.anchor;
+  }
+}
+
 function notifyDirtyState(force = false) {
-  if (!force && lastDirtySignal === state.dirty) return;
-  lastDirtySignal = state.dirty;
-  desktop?.system?.setDirty?.(state.dirty);
+  syncActiveTabSnapshot();
+  const anyDirty = hasDirtyTabs(tabs);
+  if (!force && lastDirtySignal === anyDirty) return;
+  lastDirtySignal = anyDirty;
+  desktop?.system?.setDirty?.(anyDirty);
 }
 
 function updateCountsNow() {
@@ -455,8 +753,20 @@ function updateCountsNow() {
   statsTimer = null;
   if (lastCountedContent === state.content) return;
   lastCountedContent = state.content;
-  elements.characterCount.textContent = `${countCharacters(state.content)} 字符`;
-  elements.wordCount.textContent = `${countWords(state.content)} 字词`;
+  const chars = countCharacters(state.content);
+  const words = countWords(state.content);
+  elements.characterCount.textContent = `${chars} 字符`;
+  elements.wordCount.textContent = `${words} 字词`;
+  if (elements.readingTime) {
+    if (words > 0) {
+      const minutes = Math.max(1, Math.ceil(words / 350));
+      elements.readingTime.hidden = false;
+      elements.readingTime.textContent = `约 ${minutes} 分钟阅读`;
+    } else {
+      elements.readingTime.hidden = true;
+      elements.readingTime.textContent = '';
+    }
+  }
 }
 
 function scheduleCounts() {
@@ -466,12 +776,14 @@ function scheduleCounts() {
 
 function refreshDocumentChrome({ immediateCounts = false } = {}) {
   elements.title.textContent = state.title || '未命名';
+  elements.title.classList.toggle('is-deleted', Boolean(state.externalDeleted));
   elements.dirty.hidden = !state.dirty;
   elements.saveState.textContent = state.dirty ? '未保存' : '已保存';
   document.title = `${getDocumentLabel(state.title, state.dirty)} - FuckTypora`;
   elements.editorEmpty.hidden = Boolean(state.content.trim());
   if (immediateCounts) updateCountsNow();
   else scheduleCounts();
+  renderTabBar();
   notifyDirtyState();
 }
 
@@ -487,8 +799,11 @@ function refreshModeChrome() {
     button.setAttribute('aria-pressed', String(button.dataset.mode === state.viewMode));
   }
 
-  const sidebarToggle = document.querySelector('[data-action="toggle-sidebar"]');
-  sidebarToggle?.setAttribute('aria-expanded', String(state.sidebarOpen));
+  for (const sidebarToggle of document.querySelectorAll('[data-action="toggle-sidebar"]')) {
+    sidebarToggle.setAttribute('aria-expanded', String(state.sidebarOpen));
+  }
+  const sourceToggle = document.querySelector('[data-action="toggle-source-mode"]');
+  sourceToggle?.setAttribute('aria-pressed', String(state.viewMode === 'source'));
   elements.sidebar.setAttribute('aria-hidden', String(!state.sidebarOpen));
   refreshSidebarTabs();
 
@@ -552,14 +867,32 @@ function syncResponsiveSidebar() {
   }
 }
 
-function applyEditorDocument(content) {
+function applyEditorDocument(content, { preserveViewport = false } = {}) {
+  const prevScrollTop =
+    preserveViewport && editor ? editor.view.scrollDOM.scrollTop : 0;
+  const prevAnchor =
+    preserveViewport && editor ? editor.view.state.selection.main.anchor : 0;
+
   applyingEditorValue = true;
   try {
     editor?.setValue(content);
   } finally {
     applyingEditorValue = false;
   }
+
+  if (preserveViewport && editor) {
+    const nextAnchor = Math.min(prevAnchor, editor.view.state.doc.length);
+    editor.view.dispatch({
+      selection: { anchor: nextAnchor }
+    });
+    editor.view.scrollDOM.scrollTop = prevScrollTop;
+    requestScrollFrame(() => {
+      if (editor) editor.view.scrollDOM.scrollTop = prevScrollTop;
+    });
+  }
+
   updateEditingChrome();
+  updateSelectionCount(editor?.view.state.selection.main ?? null);
 }
 
 function updateEditingChrome() {
@@ -584,13 +917,30 @@ function exitInstantEditing() {
 
 function handleEditorDoubleClick(event) {
   if (state.viewMode !== 'instant' || !editor || editor.isEditing()) return;
-  if (event.target?.closest?.('input.cm-md-task-checkbox')) return;
+  if (
+    event.target?.closest?.(
+      'input.cm-md-task-checkbox, .cm-search, .cm-panel'
+    )
+  ) {
+    return;
+  }
 
-  const position = editor.view.posAtCoords({
-    x: event.clientX,
-    y: event.clientY
-  });
-  if (!Number.isFinite(position)) return;
+  const mermaidEl = event.target?.closest?.('.cm-md-mermaid[data-mermaid-from]');
+  let position = null;
+  if (mermaidEl && Number.isFinite(Number(mermaidEl.dataset.mermaidFrom))) {
+    position = Math.min(
+      Number(mermaidEl.dataset.mermaidFrom) + 3,
+      editor.view.state.doc.length
+    );
+  } else {
+    const coordsPos = editor.view.posAtCoords({
+      x: event.clientX,
+      y: event.clientY
+    });
+    position = Number.isFinite(coordsPos)
+      ? coordsPos
+      : editor.view.state.doc.length;
+  }
 
   event.preventDefault();
   editor.setEditing(true);
@@ -603,17 +953,39 @@ function handleEditorDoubleClick(event) {
   setStatus('编辑中：按 Esc 退出');
 }
 
-function handleGlobalPointerDown(event) {
-  if (!editor?.isEditing() || state.viewMode !== 'instant') return;
-  if (elements.editorPane.contains(event.target)) return;
-  if (
-    elements.decisionDialog.open ||
-    elements.preferences.open ||
-    elements.palette.open
-  ) {
+function updateSelectionCount(selection) {
+  if (!elements.selectionCount || !editor) return;
+  if (!selection || selection.from === selection.to) {
+    elements.selectionCount.hidden = true;
+    elements.selectionCount.textContent = '';
     return;
   }
-  exitInstantEditing();
+  const selected = editor.view.state.sliceDoc(selection.from, selection.to);
+  const words = countWords(selected);
+  const chars = countCharacters(selected);
+  elements.selectionCount.hidden = false;
+  elements.selectionCount.textContent = `已选 ${words} 字词 · ${chars} 字符`;
+}
+
+function scheduleAutoSave() {
+  clearTimeout(autoSaveTimer);
+  if (!editorSettings.autoSave || !state.dirty || !state.path) return;
+  if (state.externalConflict || state.externalAcknowledged || state.externalDeleted) {
+    return;
+  }
+  autoSaveTimer = window.setTimeout(() => {
+    autoSaveTimer = null;
+    if (
+      editorSettings.autoSave &&
+      state.dirty &&
+      state.path &&
+      !state.externalConflict &&
+      !state.externalAcknowledged &&
+      !state.externalDeleted
+    ) {
+      void saveDocument(false);
+    }
+  }, 1500);
 }
 
 function afterContentChange() {
@@ -621,6 +993,7 @@ function afterContentChange() {
   syncInstantPreviewNotice();
   scheduleOutline();
   scheduleRecovery();
+  scheduleAutoSave();
   if (state.viewMode === 'split') schedulePreview();
 }
 
@@ -628,6 +1001,8 @@ function initializeEditor() {
   editor = createEditor({
     parent: elements.editorHost,
     initialValue: state.content,
+    autoPair: editorSettings.autoPair,
+    theme: state.theme,
     onChange(value) {
       if (applyingEditorValue) return;
       state = updateContent(state, value);
@@ -637,6 +1012,7 @@ function initializeEditor() {
       const line = editor.view.state.doc.lineAt(selection.head);
       const column = selection.head - line.from + 1;
       elements.cursor.textContent = `第 ${line.number} 行，第 ${column} 列`;
+      updateSelectionCount(selection);
       updateActiveOutline(line.number);
       if (state.typewriter && docChanged) {
         editor.view.dispatch({
@@ -654,12 +1030,41 @@ function initializeEditor() {
   });
   editor.view.contentDOM.setAttribute('aria-label', 'Markdown 编辑器');
   editor.view.contentDOM.setAttribute('aria-multiline', 'true');
+  editor.view.contentDOM.setAttribute('spellcheck', String(editorSettings.spellcheck));
   editor.view.scrollDOM.addEventListener('scroll', handleEditorScroll, {
     passive: true
   });
-  editor.view.contentDOM.addEventListener('paste', handleEditorPaste);
-  editor.view.contentDOM.addEventListener('dblclick', handleEditorDoubleClick);
-  document.addEventListener('pointerdown', handleGlobalPointerDown, true);
+  editor.view.scrollDOM.addEventListener('scroll', closeEditorContextMenu, {
+    passive: true
+  });
+  editor.view.contentDOM.addEventListener('paste', handleEditorPaste, {
+    capture: true
+  });
+  editor.view.contentDOM.addEventListener('click', (event) => {
+    if (!(event.ctrlKey || event.metaKey)) return;
+    const link = event.target?.closest?.('.cm-md-link[data-link-href]');
+    const href = link?.getAttribute('data-link-href');
+    if (!href) return;
+    event.preventDefault();
+    event.stopPropagation();
+    void openLinkTarget(href);
+  });
+  elements.editorPane.addEventListener('dblclick', handleEditorDoubleClick);
+  elements.editorPane.addEventListener('contextmenu', (event) => {
+    event.preventDefault();
+    const linkEl = event.target?.closest?.('.cm-md-link[data-link-href]');
+    const imgEl = event.target?.closest?.('.cm-md-image');
+    const linkHref = linkEl?.getAttribute('data-link-href') || '';
+    const imageSource =
+      imgEl?.dataset?.imageSource ||
+      imgEl?.querySelector('img')?.getAttribute('src') ||
+      '';
+    openEditorContextMenu(event.clientX, event.clientY, {
+      linkHref,
+      imageSource
+    });
+  });
+  document.addEventListener('paste', handleDocumentPaste);
   updateEditingChrome();
 }
 
@@ -669,23 +1074,28 @@ function imageNameFromFile(file) {
   return String(file?.name || '图片').replace(/\.[^.]+$/u, '') || '图片';
 }
 
-function insertMarkdownAtCursor(markdown) {
+function insertMarkdownAtCursor(markdown, insertPos = null) {
   const view = editor?.view;
   if (!view) return false;
 
-  const range = view.state.selection.main;
   const doc = view.state.doc;
-  const before =
-    range.from > 0 ? doc.sliceString(range.from - 1, range.from) : '\n';
-  const after =
-    range.to < doc.length ? doc.sliceString(range.to, range.to + 1) : '\n';
-  const prefix = range.from === 0 || before === '\n' ? '' : '\n\n';
-  const suffix = range.to === doc.length || after === '\n' ? '' : '\n\n';
+  const hasExplicitPos =
+    Number.isInteger(insertPos) && insertPos >= 0 && insertPos <= doc.length;
+  const range = view.state.selection.main;
+  const from = hasExplicitPos ? insertPos : range.from;
+  const to = hasExplicitPos ? insertPos : range.to;
+  const before = from > 0 ? doc.sliceString(from - 1, from) : '\n';
+  // Images are blocks: keep a blank line on both sides and park the caret on
+  // the empty line below, so the inserted image stays rendered instead of
+  // flipping back to source just because the caret sits on it.
+  const following = doc.sliceString(to, Math.min(doc.length, to + 2));
+  const prefix = from === 0 || before === '\n' ? '' : '\n\n';
+  const suffix = following.startsWith('\n\n') ? '' : '\n\n';
   const insert = `${prefix}${markdown}${suffix}`;
 
   view.dispatch({
-    changes: { from: range.from, to: range.to, insert },
-    selection: { anchor: range.from + prefix.length + markdown.length },
+    changes: { from, to, insert },
+    selection: { anchor: from + insert.length },
     scrollIntoView: true
   });
   view.focus();
@@ -699,13 +1109,23 @@ function imageMarkdown(alt, markdownPath) {
 
 async function ensureDocumentPathForImage() {
   if (state.path) return true;
-  setStatus('插入图片前需要先保存文档', true);
+  const decision = await askDecision({
+    title: '需要先保存文档',
+    message: '插入的图片会保存在文档旁的 assets/ 目录，请先保存当前文档再继续。',
+    saveLabel: '保存并继续',
+    cancelLabel: '取消',
+    showDiscard: false
+  });
+  if (decision !== 'save') return false;
+  setStatus('请选择保存位置以存放图片…', true);
   await saveDocument(true);
   return Boolean(state.path);
 }
 
 async function insertClipboardImage() {
-  if (!(await ensureDocumentPathForImage())) return false;
+  if (!(await ensureDocumentPathForImage())) {
+    return false;
+  }
   setStatus('正在保存粘贴的图片…', true);
   try {
     const image = await desktop.files.saveClipboardImage(state.path);
@@ -718,19 +1138,21 @@ async function insertClipboardImage() {
   }
 }
 
-async function insertDroppedImages(files) {
+async function insertDroppedImages(files, insertPos = null) {
   if (!(await ensureDocumentPathForImage())) return false;
   setStatus(`正在导入 ${files.length} 张图片…`, true);
   try {
+    const blocks = [];
     for (const file of files) {
       const sourcePath = desktop.files.pathForDroppedFile(file);
       if (!sourcePath) continue;
       const image = await desktop.files.importImage(state.path, sourcePath);
-      insertMarkdownAtCursor(
-        imageMarkdown(imageNameFromFile(file), image.markdownPath)
-      );
+      blocks.push(imageMarkdown(imageNameFromFile(file), image.markdownPath));
     }
-    setStatus(`已导入 ${files.length} 张图片到 assets/`);
+    if (blocks.length) {
+      insertMarkdownAtCursor(blocks.join('\n\n'), insertPos);
+      setStatus(`已导入 ${blocks.length} 张图片到 assets/`);
+    }
     return true;
   } catch (error) {
     reportError('导入图片失败', error);
@@ -738,16 +1160,29 @@ async function insertDroppedImages(files) {
   }
 }
 
-function handleEditorPaste(event) {
-  const data = event.clipboardData;
-  if (!data) return;
-  const items = [...(data.items ?? [])];
-  const hasImage = items.some(
-    (item) => item.kind === 'file' && item.type.startsWith('image/')
+function clipboardHasImage(event) {
+  const items = [...(event.clipboardData?.items ?? [])];
+  return items.some(
+    (item) => item.kind === 'file' && String(item.type).startsWith('image/')
   );
-  if (!hasImage) return;
+}
+
+function handleEditorPaste(event) {
+  if (event.defaultPrevented || !clipboardHasImage(event)) return;
+  event.preventDefault();
+  event.stopPropagation();
+  void insertClipboardImage();
+}
+
+function handleDocumentPaste(event) {
+  if (event.defaultPrevented || elements.editorPane.contains(event.target)) return;
+  if (!clipboardHasImage(event)) return;
   event.preventDefault();
   void insertClipboardImage();
+}
+
+function toggleSourceMode() {
+  return setViewMode(state.viewMode === 'source' ? 'instant' : 'source');
 }
 
 function setViewMode(mode) {
@@ -770,16 +1205,36 @@ function setViewMode(mode) {
   return true;
 }
 
-function applyTheme(theme) {
-  const nextTheme = theme === 'dark' ? 'dark' : 'light';
-  state = patchState(state, { theme: nextTheme });
-  try {
-    localStorage.setItem('fucktypora-theme', nextTheme);
-  } catch {
-    // Theme persistence is optional when storage is unavailable.
+function resolveTheme(mode) {
+  if (mode === 'dark') return 'dark';
+  if (mode === 'light') return 'light';
+  return prefersDarkQuery.matches ? 'dark' : 'light';
+}
+
+function applyTheme(mode, { persist = true } = {}) {
+  const normalizedMode =
+    mode === 'dark' || mode === 'light' || mode === 'system' ? mode : 'system';
+  themeMode = normalizedMode;
+  const effectiveTheme = resolveTheme(normalizedMode);
+  state = patchState(state, { theme: effectiveTheme });
+  for (const tab of tabs) {
+    if (tab.state) {
+      tab.state = patchState(tab.state, { theme: effectiveTheme });
+    }
+  }
+  if (persist) {
+    try {
+      localStorage.setItem('fucktypora-theme', normalizedMode);
+    } catch {
+      // Theme persistence is optional when storage is unavailable.
+    }
   }
   refreshModeChrome();
-  desktop?.system?.setWindowTheme?.(nextTheme);
+  editor?.setTheme?.(effectiveTheme);
+  if (state.viewMode === 'split') {
+    renderPreviewNow();
+  }
+  desktop?.system?.setWindowTheme?.(effectiveTheme);
 }
 
 function toggleTheme() {
@@ -1005,8 +1460,64 @@ function renderOutline() {
     return;
   }
 
-  for (const heading of state.headings) {
+  const filter = outlineFilterQuery.trim();
+  const headings = state.headings;
+
+  if (filter) {
+    const matched = headings.filter(
+      (heading) => fuzzyScore(heading.text, filter) > 0
+    );
+    if (!matched.length) {
+      const empty = document.createElement('li');
+      empty.className = 'outline-empty';
+      empty.textContent = '没有匹配的标题';
+      elements.outline.append(empty);
+      return;
+    }
+    for (const heading of matched) {
+      const item = document.createElement('li');
+      item.className = 'outline-row';
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = `outline-item outline-level-${heading.level}`;
+      button.dataset.line = String(heading.line);
+      button.textContent = heading.text;
+      button.title = heading.text;
+      item.append(button);
+      elements.outline.append(item);
+    }
+    return;
+  }
+
+  let hiddenBelowLevel = Infinity;
+  for (let index = 0; index < headings.length; index += 1) {
+    const heading = headings[index];
+    if (heading.level > hiddenBelowLevel) {
+      continue;
+    }
+    hiddenBelowLevel = Infinity;
+
+    const hasChildren =
+      index + 1 < headings.length && headings[index + 1].level > heading.level;
+    const isCollapsed = hasChildren && collapsedOutlineLines.has(heading.line);
+    if (isCollapsed) {
+      hiddenBelowLevel = heading.level;
+    }
+
     const item = document.createElement('li');
+    item.className = 'outline-row';
+
+    if (hasChildren) {
+      const toggle = document.createElement('button');
+      toggle.type = 'button';
+      toggle.className = 'outline-toggle';
+      toggle.dataset.outlineToggle = String(heading.line);
+      toggle.setAttribute('aria-label', isCollapsed ? '展开子标题' : '折叠子标题');
+      toggle.setAttribute('aria-expanded', String(!isCollapsed));
+      toggle.innerHTML = icon(isCollapsed ? 'chevronRight' : 'chevronDown');
+      item.append(toggle);
+    }
+
     const button = document.createElement('button');
     button.type = 'button';
     button.className = `outline-item outline-level-${heading.level}`;
@@ -1342,7 +1853,40 @@ async function hydratePreviewImages() {
   );
 }
 
+async function hydratePreviewMermaid(generation) {
+  const blocks = [
+    ...elements.preview.querySelectorAll('.mermaid-block:not(.is-rendered)')
+  ];
+  if (!blocks.length) return;
+
+  for (const block of blocks) {
+    if (generation !== previewRenderGeneration) return;
+    const source =
+      block.querySelector('.mermaid-source code')?.textContent ??
+      block.textContent ??
+      '';
+    const result = await renderMermaidSvg(source, { theme: state.theme });
+    if (generation !== previewRenderGeneration) return;
+
+    if (result.ok && result.svg) {
+      block.innerHTML = result.svg;
+      block.classList.add('is-rendered');
+    } else {
+      block.classList.add('is-error');
+      const existing = block.querySelector('.mermaid-error-note');
+      if (!existing) {
+        const note = document.createElement('p');
+        note.className = 'mermaid-error-note';
+        note.textContent = `流程图渲染失败：${result.error || '语法错误'}`;
+        block.prepend(note);
+      }
+    }
+  }
+}
+
 function renderPreviewNow() {
+  previewRenderGeneration += 1;
+  const generation = previewRenderGeneration;
   const html = renderMarkdown(state.content, {
     lineAnchors: true,
     blockRemoteImages: true
@@ -1358,6 +1902,7 @@ function renderPreviewNow() {
   elements.preview.innerHTML =
     html || '<p class="preview-empty">开始写作后，预览会显示在这里。</p>';
   void hydratePreviewImages();
+  void hydratePreviewMermaid(generation);
   if (state.viewMode === 'split') syncPreviewFromEditor();
 }
 
@@ -1366,11 +1911,209 @@ function schedulePreview() {
   previewTimer = window.setTimeout(renderPreviewNow, 160);
 }
 
+function appendFolderEntries(entries, depth, filterQuery, normalizedCurrent) {
+  let rendered = 0;
+  for (const entry of entries) {
+    const childEntries = entry.isDirectory
+      ? expandedFolders.get(entry.path) ?? null
+      : null;
+    const isExpanded = Boolean(entry.isDirectory && childEntries !== null);
+    const selfMatches = !filterQuery || fuzzyScore(entry.name, filterQuery) > 0;
+    const matchingChildCount =
+      entry.isDirectory && childEntries
+        ? childEntries.filter(
+            (child) => !filterQuery || fuzzyScore(child.name, filterQuery) > 0
+          ).length
+        : 0;
+
+    if (filterQuery && !selfMatches && matchingChildCount === 0) {
+      continue;
+    }
+
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = entry.isDirectory ? 'folder-item is-dir' : 'folder-item';
+    button.dataset.folderPath = entry.path;
+    button.dataset.isDirectory = String(Boolean(entry.isDirectory));
+    button.title = entry.path;
+    if (depth > 0) {
+      button.style.setProperty('--tree-depth', String(depth));
+    }
+    if (
+      !entry.isDirectory &&
+      normalizedCurrent &&
+      String(entry.path ?? '').toLowerCase() === normalizedCurrent
+    ) {
+      button.classList.add('is-active');
+    }
+
+    if (entry.isDirectory) {
+      button.setAttribute('aria-expanded', String(isExpanded));
+      const chevron = document.createElement('span');
+      chevron.className = 'folder-chevron';
+      chevron.setAttribute('aria-hidden', 'true');
+      chevron.innerHTML = icon(isExpanded ? 'chevronDown' : 'chevronRight');
+      button.append(chevron);
+    }
+
+    const iconHost = document.createElement('span');
+    iconHost.className = 'recent-file-icon';
+    iconHost.setAttribute('aria-hidden', 'true');
+    iconHost.innerHTML = icon(entry.isDirectory ? 'folder' : 'file');
+    button.append(iconHost, createPlainTextElement('span', entry.name, 'folder-item-name'));
+    elements.folderList.append(button);
+    rendered += 1;
+
+    if (isExpanded && childEntries.length) {
+      rendered += appendFolderEntries(
+        childEntries,
+        depth + 1,
+        filterQuery,
+        normalizedCurrent
+      );
+    }
+  }
+  return rendered;
+}
+
+function renderFolderPanel() {
+  if (!elements.folderSection || !elements.folderList) return;
+  if (!activeFolder) {
+    elements.folderSection.hidden = true;
+    elements.folderList.replaceChildren();
+    return;
+  }
+
+  elements.folderSection.hidden = false;
+  elements.folderHeading.textContent = activeFolder.folderName || '文件夹';
+  elements.folderHeading.title = activeFolder.folderPath || '';
+  const parentDir = getParentDirectory(activeFolder.folderPath);
+  elements.folderUp.hidden = !parentDir;
+
+  elements.folderList.replaceChildren();
+  const entries = activeFolder.entries ?? [];
+  if (!entries.length) {
+    elements.folderList.append(
+      createPlainTextElement('p', '当前目录没有 Markdown 文件', 'recent-empty')
+    );
+    return;
+  }
+
+  const normalizedCurrent = String(state.path ?? '').toLowerCase();
+  const rendered = appendFolderEntries(
+    entries,
+    0,
+    folderFilterQuery.trim(),
+    normalizedCurrent
+  );
+  if (!rendered) {
+    elements.folderList.append(
+      createPlainTextElement('p', '没有匹配的文件', 'recent-empty')
+    );
+  }
+}
+
+async function toggleFolderExpanded(dirPath) {
+  if (!dirPath) return false;
+  if (expandedFolders.has(dirPath)) {
+    expandedFolders.delete(dirPath);
+    renderFolderPanel();
+    return true;
+  }
+  if (!desktop?.files?.listFolder) return false;
+  try {
+    const listing = await desktop.files.listFolder(dirPath);
+    if (!listing) return false;
+    expandedFolders.set(dirPath, listing.entries ?? []);
+    renderFolderPanel();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function refreshFolderTree() {
+  if (!activeFolder?.folderPath || !desktop?.files?.listFolder) return false;
+  try {
+    const listing = await desktop.files.listFolder(activeFolder.folderPath);
+    if (listing) {
+      activeFolder = listing;
+    }
+    const expandedPaths = [...expandedFolders.keys()];
+    await Promise.all(
+      expandedPaths.map(async (dirPath) => {
+        try {
+          const sub = await desktop.files.listFolder(dirPath);
+          if (sub) expandedFolders.set(dirPath, sub.entries ?? []);
+          else expandedFolders.delete(dirPath);
+        } catch {
+          expandedFolders.delete(dirPath);
+        }
+      })
+    );
+    renderFolderPanel();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function loadFolderAtPath(folderPath, { pinned = false } = {}) {
+  if (!folderPath || !desktop?.files?.listFolder) return false;
+  try {
+    const listing = await desktop.files.listFolder(folderPath);
+    if (!listing) return false;
+    activeFolder = listing;
+    expandedFolders.clear();
+    if (pinned) folderPinnedByUser = true;
+    try {
+      localStorage.setItem('fucktypora-last-folder', listing.folderPath);
+    } catch {
+      // Optional session persistence.
+    }
+    void desktop.files.watchFolder?.(listing.folderPath);
+    renderFolderPanel();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function openFolderFromDialog() {
+  if (!desktop?.files?.openFolder) return false;
+  try {
+    const listing = await desktop.files.openFolder();
+    if (!listing) return false;
+    activeFolder = listing;
+    expandedFolders.clear();
+    folderPinnedByUser = true;
+    try {
+      localStorage.setItem('fucktypora-last-folder', listing.folderPath);
+    } catch {
+      // Optional session persistence.
+    }
+    void desktop.files.watchFolder?.(listing.folderPath);
+    if (!state.sidebarOpen) toggleSidebar();
+    setSidebarTab('files');
+    renderFolderPanel();
+    setStatus(`已打开文件夹 ${listing.folderName}`);
+    return true;
+  } catch (error) {
+    reportError('打开文件夹失败', error);
+    return false;
+  }
+}
+
 function renderRecentDocuments() {
   renderRecentList(elements.recent, recentEntries, {
     fileIconMarkup: icon('file'),
-    removeIconMarkup: icon('close')
+    removeIconMarkup: icon('close'),
+    currentPath: state.path
   });
+  if (elements.clearRecentButton) {
+    elements.clearRecentButton.hidden = recentEntries.length === 0;
+  }
+  renderFolderPanel();
 }
 
 async function loadRecentDocuments() {
@@ -1465,6 +2208,20 @@ function renderBanners() {
       keep.dataset.action = 'keep-external';
       keep.textContent = '保留当前版本';
       actions.append(reload, keep);
+    } else if (warning.kind === 'deleted') {
+      const saveAs = document.createElement('button');
+      saveAs.type = 'button';
+      saveAs.className = 'small-button primary';
+      saveAs.dataset.action = 'save-as-deleted';
+      saveAs.textContent = '另存为';
+
+      const dismiss = document.createElement('button');
+      dismiss.type = 'button';
+      dismiss.className = 'small-button secondary';
+      dismiss.dataset.action = 'dismiss-warning';
+      dismiss.dataset.warningId = warning.id;
+      dismiss.textContent = '关闭提示';
+      actions.append(saveAs, dismiss);
     } else {
       const dismiss = document.createElement('button');
       dismiss.type = 'button';
@@ -1565,18 +2322,262 @@ async function prepareDocumentTransition() {
   return { allowed: false, recoveryIdToClear: null };
 }
 
-async function loadDocumentIntoEditor(document) {
-  state = loadDocument(state, document);
-  currentRecoveryId = createRecoveryId();
+function finishTextInput(value) {
+  if (!inputResolver) return;
+  const resolve = inputResolver;
+  inputResolver = null;
+  if (elements.inputDialog?.open) elements.inputDialog.close();
+  resolve(value);
+  if (inputInvoker instanceof HTMLElement) inputInvoker.focus();
+  inputInvoker = null;
+}
+
+function askTextInput({
+  title = '输入名称',
+  label = '名称',
+  initialValue = '',
+  confirmLabel = '确定'
+} = {}) {
+  if (!elements.inputDialog) return Promise.resolve(null);
+  if (inputResolver) {
+    const previous = inputResolver;
+    inputResolver = null;
+    previous(null);
+    if (elements.inputDialog.open) elements.inputDialog.close();
+  }
+
+  elements.inputDialogTitle.textContent = title;
+  elements.inputDialogLabel.textContent = label;
+  elements.inputDialogField.value = String(initialValue ?? '');
+  const confirmButton = elements.inputDialog.querySelector(
+    '[data-input-action="confirm"]'
+  );
+  if (confirmButton) confirmButton.textContent = confirmLabel;
+  inputInvoker = document.activeElement;
+
+  return new Promise((resolve) => {
+    inputResolver = resolve;
+    if (!elements.inputDialog.open) {
+      elements.inputDialog.showModal();
+    }
+    elements.inputDialogField.focus();
+    elements.inputDialogField.select?.();
+  });
+}
+
+function renderTabBar() {
+  if (!elements.tabBar) return;
+  if (tabs.length <= 1) {
+    elements.tabBar.hidden = true;
+    elements.tabBar.replaceChildren();
+    return;
+  }
+
+  elements.tabBar.hidden = false;
+  elements.tabBar.replaceChildren();
+
+  for (const tab of tabs) {
+    const isActive = tab.id === activeTabId;
+    const item = document.createElement('div');
+    item.className = isActive ? 'tab-item is-active' : 'tab-item';
+
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'tab-button';
+    button.dataset.tabId = tab.id;
+    button.setAttribute('role', 'tab');
+    button.setAttribute('aria-selected', String(isActive));
+    button.title = tab.state?.path || tab.state?.title || '未命名';
+
+    button.append(
+      createPlainTextElement('span', tab.state?.title || '未命名', 'tab-title')
+    );
+    if (tab.state?.dirty) {
+      button.append(createPlainTextElement('span', '•', 'tab-dirty'));
+    }
+
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'tab-close';
+    close.dataset.closeTab = tab.id;
+    close.setAttribute('aria-label', `关闭 ${tab.state?.title || '未命名'}`);
+    close.title = '关闭标签页 (Ctrl+W)';
+    close.innerHTML = icon('close');
+
+    item.append(button, close);
+    elements.tabBar.append(item);
+  }
+
+  const add = document.createElement('button');
+  add.type = 'button';
+  add.className = 'tab-add';
+  add.dataset.action = 'new-document';
+  add.setAttribute('aria-label', '新建标签页 (Ctrl+N)');
+  add.title = '新建文档 (Ctrl+N)';
+  add.innerHTML = icon('plus');
+  elements.tabBar.append(add);
+}
+
+function activateTab(tabId) {
+  const target = tabs.find((tab) => tab.id === tabId);
+  if (!target) return false;
+  if (target.id === activeTabId) {
+    editor?.focus();
+    return true;
+  }
+
+  syncActiveTabSnapshot();
+  clearTimeout(autoSaveTimer);
+  activeTabId = target.id;
+  state = patchState(target.state, {
+    viewMode: state.viewMode,
+    theme: state.theme,
+    focused: state.focused,
+    typewriter: state.typewriter,
+    sidebarOpen: state.sidebarOpen,
+    sidebarTab: state.sidebarTab
+  });
+  currentRecoveryId = target.recoveryId;
+  externalDiskDocument = null;
+  collapsedOutlineLines.clear();
+  resolveImageCache.clear();
+  lastCountedContent = null;
+
+  applyEditorDocument(state.content);
+  if (editor?.view) {
+    const anchor = Math.min(
+      target.selectionAnchor || 0,
+      editor.view.state.doc.length
+    );
+    editor.view.dispatch({ selection: { anchor } });
+    editor.view.scrollDOM.scrollTop = target.scrollTop || 0;
+  }
+  refreshDocumentChrome({ immediateCounts: true });
+  syncInstantPreviewNotice();
+  refreshOutlineNow();
+  renderPreviewNow();
+  renderBanners();
+  renderRecentDocuments();
+  editor?.focus();
+  return true;
+}
+
+async function closeTab(tabId = activeTabId) {
+  const target = tabs.find((tab) => tab.id === tabId);
+  if (!target) return false;
+  if (target.id !== activeTabId) {
+    activateTab(target.id);
+  }
+
+  syncActiveTabSnapshot();
+  const transition = await prepareDocumentTransition();
+  if (!transition.allowed) return false;
+  if (transition.recoveryIdToClear) {
+    await clearRecoveryById(transition.recoveryIdToClear, '恢复草稿清理失败');
+  }
+
+  const nextId = getNextActiveTabId(tabs, target.id);
+  tabs = tabs.filter((tab) => tab.id !== target.id);
+
+  if (!tabs.length) {
+    const freshState = loadDocument(
+      createInitialState({
+        viewMode: state.viewMode,
+        theme: state.theme,
+        focused: state.focused,
+        typewriter: state.typewriter,
+        sidebarOpen: state.sidebarOpen,
+        sidebarTab: state.sidebarTab
+      }),
+      { path: '', name: '未命名', content: '', bom: false, mtimeMs: null }
+    );
+    const freshTab = createTab(freshState, { recoveryId: createRecoveryId() });
+    tabs = [freshTab];
+    activeTabId = freshTab.id;
+    state = freshState;
+    currentRecoveryId = freshTab.recoveryId;
+    collapsedOutlineLines.clear();
+    lastCountedContent = null;
+    applyEditorDocument('');
+    refreshDocumentChrome({ immediateCounts: true });
+    refreshOutlineNow();
+    renderPreviewNow();
+    renderBanners();
+    renderRecentDocuments();
+    editor?.focus();
+    return true;
+  }
+
+  if (nextId) {
+    activeTabId = null;
+    activateTab(nextId);
+  }
+  return true;
+}
+
+function cycleTab(direction = 1) {
+  if (tabs.length <= 1) return false;
+  const currentIndex = tabs.findIndex((tab) => tab.id === activeTabId);
+  if (currentIndex < 0) return false;
+  const nextIndex = (currentIndex + direction + tabs.length) % tabs.length;
+  return activateTab(tabs[nextIndex].id);
+}
+
+async function loadDocumentIntoEditor(document, { newTab = false } = {}) {
+  collapsedOutlineLines.clear();
+  lastCountedContent = null;
+  if (newTab) {
+    syncActiveTabSnapshot();
+    const nextState = loadDocument(
+      createInitialState({
+        viewMode: state.viewMode,
+        theme: state.theme,
+        focused: state.focused,
+        typewriter: state.typewriter,
+        sidebarOpen: state.sidebarOpen,
+        sidebarTab: state.sidebarTab
+      }),
+      document
+    );
+    const nextRecoveryId = createRecoveryId();
+    const nextTab = createTab(nextState, { recoveryId: nextRecoveryId });
+    tabs = [...tabs, nextTab];
+    activeTabId = nextTab.id;
+    state = nextState;
+    currentRecoveryId = nextRecoveryId;
+  } else {
+    state = loadDocument(state, document);
+    currentRecoveryId = createRecoveryId();
+    const activeTab = tabs.find((tab) => tab.id === activeTabId);
+    if (activeTab) {
+      activeTab.state = state;
+      activeTab.recoveryId = currentRecoveryId;
+      activeTab.scrollTop = 0;
+      activeTab.selectionAnchor = 0;
+    }
+  }
+
   externalDiskDocument = null;
   recoveryTimer && clearTimeout(recoveryTimer);
+  clearTimeout(autoSaveTimer);
   applyEditorDocument(state.content);
   resolveImageCache.clear();
   refreshDocumentChrome({ immediateCounts: true });
   syncInstantPreviewNotice();
   refreshOutlineNow();
   renderPreviewNow();
+  renderBanners();
   setStatus(`已打开 ${state.title}`);
+  if (state.path) {
+    try {
+      localStorage.setItem('fucktypora-last-document', state.path);
+    } catch {
+      // Optional session persistence.
+    }
+  }
+  if (state.path && !folderPinnedByUser) {
+    void loadFolderAtPath(getParentDirectory(state.path));
+  }
   await loadRecentDocuments();
   editor?.focus();
 }
@@ -1595,53 +2596,53 @@ async function loadOpenedDocument(document) {
     resolvedDocument = await desktop.files.convertToUtf8(document.path);
   }
 
-  await loadDocumentIntoEditor(resolvedDocument);
+  const existingTab = findTabByPath(tabs, resolvedDocument?.path);
+  if (existingTab) {
+    activateTab(existingTab.id);
+    setStatus(`已切换到 ${existingTab.state.title}`);
+    return true;
+  }
+
+  syncActiveTabSnapshot();
+  const activeTab = tabs.find((tab) => tab.id === activeTabId);
+  await loadDocumentIntoEditor(resolvedDocument, {
+    newTab: !isDisposableUntitledTab(activeTab)
+  });
   return true;
 }
 
 async function openDocumentFromDialog() {
-  const transition = await prepareDocumentTransition();
-  if (!transition.allowed) return false;
   const result = await attemptDocumentOpen({
     currentState: state,
     recoveryId: currentRecoveryId,
     openDocument: () => desktop.files.open(),
     onLoaded: loadOpenedDocument,
     onError: (error) => {
-      reportError(
-        isFileTooLargeError(error)
-          ? stripErrorMarker(error)
-          : '打开文件失败，请确认文件为 UTF-8 编码',
-        error
-      );
+      reportError(formatOpenError(error), error);
     }
   });
-  if (!result.opened) return false;
-  await clearRecoveryById(transition.recoveryIdToClear, '旧文档恢复草稿清理失败');
-  return true;
+  return Boolean(result.opened);
 }
 
 async function openDocumentAtPath(filePath) {
   if (!filePath) return false;
-  const transition = await prepareDocumentTransition();
-  if (!transition.allowed) return false;
+  const existingTab = findTabByPath(tabs, filePath);
+  if (existingTab) {
+    activateTab(existingTab.id);
+    setStatus(`已切换到 ${existingTab.state.title}`);
+    return true;
+  }
+
   const result = await attemptDocumentOpen({
     currentState: state,
     recoveryId: currentRecoveryId,
     openDocument: () => desktop.files.openPath(filePath),
     onLoaded: loadOpenedDocument,
     onError: (error) => {
-      reportError(
-        isFileTooLargeError(error)
-          ? stripErrorMarker(error)
-          : '打开文件失败，请确认文件存在且为 UTF-8 编码',
-        error
-      );
+      reportError(formatOpenError(error), error);
     }
   });
-  if (!result.opened) return false;
-  await clearRecoveryById(transition.recoveryIdToClear, '旧文档恢复草稿清理失败');
-  return true;
+  return Boolean(result.opened);
 }
 
 function writeCurrentDocument({ saveAs = false, expectedMtimeMs = null, force = false } = {}) {
@@ -1724,6 +2725,16 @@ async function saveDocument(saveAs = false) {
     externalDiskDocument = null;
     resolveImageCache.clear();
     refreshDocumentChrome({ immediateCounts: true });
+    if (state.path) {
+      try {
+        localStorage.setItem('fucktypora-last-document', state.path);
+      } catch {
+        // Optional session persistence.
+      }
+    }
+    if (state.path && !folderPinnedByUser) {
+      void loadFolderAtPath(getParentDirectory(state.path));
+    }
     await loadRecentDocuments();
     await clearRecoveryById(previousRecoveryId, '文件已保存，但恢复草稿清理失败');
     if (state.dirty) {
@@ -1734,65 +2745,117 @@ async function saveDocument(saveAs = false) {
     }
     return !state.dirty;
   } catch (error) {
-    reportError('保存失败，请检查文件权限', error);
+    reportError(formatSaveError(error), error);
     return false;
   }
 }
 
 async function newDocument() {
-  const transition = await prepareDocumentTransition();
-  if (!transition.allowed) return false;
-  state = loadDocument(state, {
-    path: '',
-    name: '未命名',
-    content: '',
-    bom: false,
-    mtimeMs: null
-  });
-  currentRecoveryId = createRecoveryId();
+  syncActiveTabSnapshot();
+  const activeTab = tabs.find((tab) => tab.id === activeTabId);
+  if (isDisposableUntitledTab(activeTab)) {
+    editor?.focus();
+    return true;
+  }
+
+  const nextState = loadDocument(
+    createInitialState({
+      viewMode: state.viewMode,
+      theme: state.theme,
+      focused: state.focused,
+      typewriter: state.typewriter,
+      sidebarOpen: state.sidebarOpen,
+      sidebarTab: state.sidebarTab
+    }),
+    {
+      path: '',
+      name: '未命名',
+      content: '',
+      bom: false,
+      mtimeMs: null
+    }
+  );
+  const nextRecoveryId = createRecoveryId();
+  const nextTab = createTab(nextState, { recoveryId: nextRecoveryId });
+  tabs = [...tabs, nextTab];
+  activeTabId = nextTab.id;
+  state = nextState;
+  currentRecoveryId = nextRecoveryId;
   externalDiskDocument = null;
+  collapsedOutlineLines.clear();
+  lastCountedContent = null;
   applyEditorDocument('');
-  refreshDocumentChrome();
+  refreshDocumentChrome({ immediateCounts: true });
   refreshOutlineNow();
   renderPreviewNow();
-  await clearRecoveryById(transition.recoveryIdToClear, '旧文档恢复草稿清理失败');
+  renderBanners();
+  renderRecentDocuments();
   setStatus('已新建文档');
   editor?.focus();
   return true;
 }
 
+async function buildCurrentExportPayload(extension) {
+  const rawBody = renderMarkdown(editor?.getValue() ?? state.content);
+  if (state.content.trim() && !rawBody.trim()) {
+    return null;
+  }
+  const body = await hydrateMermaidInHtml(rawBody, {
+    theme: extension === 'pdf' ? 'light' : state.theme
+  });
+  const prefs = readStoredPreferences();
+  const title = state.title.replace(/\.(?:md|markdown|txt)$/i, '') || '未命名';
+  const html = buildExportHtml({
+    title,
+    body,
+    fontStack: FONT_STACKS[prefs.font],
+    fontSize: prefs.fontSize,
+    measure: prefs.measure
+  });
+  return {
+    html,
+    defaultPath: `${title}.${extension}`,
+    documentPath: state.path,
+    inlineImages: true
+  };
+}
+
 async function exportHtml() {
-  const body = renderMarkdown(editor?.getValue() ?? state.content);
-  if (state.content.trim() && !body.trim()) {
+  const payload = await buildCurrentExportPayload('html');
+  if (!payload) {
     reportError('导出失败：文档没有可安全导出的内容', new Error('Empty sanitized output'));
     return false;
   }
 
-  const title = state.title.replace(/\.(?:md|markdown|txt)$/i, '') || '未命名';
-  const html = `<!doctype html>
-<html lang="zh-CN">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escapeHtml(title)}</title>
-<style>
-:root{color-scheme:light dark}body{max-width:760px;margin:56px auto;padding:0 28px;font:18px/1.75 Georgia,"Noto Serif SC",serif;color:#29241f;background:#fdfcf9}h1,h2,h3,h4{line-height:1.3}pre{overflow:auto;padding:18px;border:1px solid #d8cfc2;border-radius:9px;background:#f1eadf;font:13px/1.7 Consolas,monospace}code{font-family:Consolas,monospace}pre code{background:transparent}.hljs-keyword,.hljs-selector-tag,.hljs-literal{color:#8c4f82}.hljs-string,.hljs-attr{color:#4f745b}.hljs-number,.hljs-symbol{color:#a35f25}.hljs-title,.hljs-function{color:#386c87}.hljs-comment,.hljs-quote{color:#8a7e6e;font-style:italic}blockquote{margin-left:0;padding-left:18px;border-left:3px solid #b9772d;color:#5e554c}table{border-collapse:collapse;width:100%}th,td{border:1px solid #d8cfc2;padding:8px 12px;text-align:left}th{background:#f1eadf}img{max-width:100%;height:auto}.task-list-item{list-style:none}.task-list-item input{margin:0 .5em 0 -1.3em;accent-color:#b45309}
-</style>
-</head>
-<body>
-${body}
-</body>
-</html>`;
-
   try {
-    const result = await desktop.files.exportHtml({
-      html,
-      defaultPath: `${title}.html`
-    });
+    const result = await desktop.files.exportHtml(payload);
     if (result) setStatus(`已导出 ${result}`);
     return Boolean(result);
   } catch (error) {
     reportError('导出 HTML 失败', error);
+    return false;
+  }
+}
+
+async function exportPdf() {
+  if (!desktop?.files?.exportPdf) {
+    reportError('当前环境不支持导出 PDF', new Error('exportPdf unavailable'));
+    return false;
+  }
+  const payload = await buildCurrentExportPayload('pdf');
+  if (!payload) {
+    reportError('导出失败：文档没有可安全导出的内容', new Error('Empty sanitized output'));
+    return false;
+  }
+
+  setStatus('正在导出 PDF…', true);
+  try {
+    const result = await desktop.files.exportPdf(payload);
+    if (result) setStatus(`已导出 ${result}`);
+    else setStatus('已取消导出 PDF');
+    return Boolean(result);
+  } catch (error) {
+    reportError('导出 PDF 失败', error);
     return false;
   }
 }
@@ -1899,22 +2962,63 @@ async function discardNextRecovery() {
   }
 }
 
+function markExternalFileDeleted() {
+  if (state.externalDeleted) return;
+  externalDiskDocument = null;
+  state = removeWarning(state, 'external');
+  state = patchState(state, {
+    externalDeleted: true,
+    externalConflict: false
+  });
+  state = addWarning(state, {
+    id: 'external-deleted',
+    kind: 'deleted',
+    message: '该文件已从磁盘删除或移动。'
+  });
+  refreshDocumentChrome();
+  renderBanners();
+}
+
 async function checkExternalChanges() {
   if (!state.path || externalCheckBusy || !desktop?.files?.peek) return;
   externalCheckBusy = true;
 
   try {
     const info = await desktop.files.info(state.path);
-    if (!info) return;
+    if (!info) {
+      markExternalFileDeleted();
+      return;
+    }
+
+    if (state.externalDeleted) {
+      state = patchState(state, { externalDeleted: false });
+      state = removeWarning(state, 'external-deleted');
+      refreshDocumentChrome();
+      renderBanners();
+    }
+
     if (state.mtimeMs !== null && Number(info.mtimeMs) === Number(state.mtimeMs)) {
       return;
     }
 
     const diskDocument = await desktop.files.peek(state.path);
     if (!diskDocument) return;
-    externalDiskDocument = diskDocument;
 
     if (diskDocument.content !== state.content) {
+      if (!state.dirty) {
+        state = loadDocument(state, diskDocument);
+        externalDiskDocument = null;
+        applyEditorDocument(state.content, { preserveViewport: true });
+        refreshDocumentChrome({ immediateCounts: true });
+        syncInstantPreviewNotice();
+        refreshOutlineNow();
+        renderPreviewNow();
+        renderBanners();
+        setStatus('磁盘文件已更新，已自动重新载入');
+        return;
+      }
+
+      externalDiskDocument = diskDocument;
       state = patchState(state, { externalConflict: true });
       state = addWarning(state, {
         id: 'external',
@@ -1926,7 +3030,9 @@ async function checkExternalChanges() {
       state = patchState(state, { mtimeMs: Number(info.mtimeMs) });
     }
   } catch (error) {
-    if (error?.code !== 'ENOENT') {
+    if (error?.code === 'ENOENT' || /\bENOENT\b/u.test(String(error?.message ?? ''))) {
+      markExternalFileDeleted();
+    } else {
       console.warn('External change check failed', error);
     }
   } finally {
@@ -1969,22 +3075,48 @@ function keepCurrentExternalVersion() {
 const commandDefinitions = [
   { id: 'new-document', group: '文件', label: '新建文档', hint: 'Ctrl+N', run: newDocument },
   { id: 'open-document', group: '文件', label: '打开 Markdown 文档', hint: 'Ctrl+O', run: openDocumentFromDialog },
+  { id: 'quick-open', group: '文件', label: '快速打开文档…', hint: 'Ctrl+P', run: openQuickOpen },
+  { id: 'open-folder', group: '文件', label: '打开文件夹…', hint: '', run: openFolderFromDialog },
   { id: 'save-document', group: '文件', label: '保存', hint: 'Ctrl+S', run: saveDocument },
   { id: 'save-as', group: '文件', label: '另存为', hint: 'Ctrl+Shift+S', run: () => saveDocument(true) },
+  { id: 'close-tab', group: '文件', label: '关闭当前标签页', hint: 'Ctrl+W', run: () => closeTab() },
   { id: 'export-html', group: '文件', label: '导出为 HTML', hint: 'Ctrl+Shift+E', run: exportHtml },
+  { id: 'export-pdf', group: '文件', label: '导出为 PDF', hint: 'Ctrl+Shift+D', run: exportPdf },
+  { id: 'next-tab', group: '视图', label: '切换到下一个标签页', hint: 'Ctrl+Tab', run: () => cycleTab(1) },
+  { id: 'prev-tab', group: '视图', label: '切换到上一个标签页', hint: 'Ctrl+Shift+Tab', run: () => cycleTab(-1) },
+  { id: 'toggle-source', group: '视图', label: '切换即时 / 源码模式', hint: 'Ctrl+/', run: toggleSourceMode },
+  { id: 'toggle-sidebar', group: '视图', label: '显示 / 隐藏侧边栏', hint: 'Ctrl+Shift+L', run: toggleSidebar },
   { id: 'instant-mode', group: '视图', label: '切换到即时模式', hint: 'Ctrl+Shift+1', run: () => setViewMode('instant') },
   { id: 'source-mode', group: '视图', label: '切换到源码模式', hint: 'Ctrl+Shift+2', run: () => setViewMode('source') },
   { id: 'split-mode', group: '视图', label: '切换到分栏模式', hint: 'Ctrl+Shift+3', run: () => setViewMode('split') },
+  { id: 'system-theme', group: '视图', label: '跟随系统主题', hint: '', run: () => applyTheme('system') || true },
   { id: 'light-theme', group: '视图', label: '使用浅色主题', hint: '', run: () => applyTheme('light') || true },
   { id: 'dark-theme', group: '视图', label: '使用深色主题', hint: '', run: () => applyTheme('dark') || true },
   { id: 'toggle-theme', group: '视图', label: '切换浅色 / 深色主题', hint: 'Ctrl+Shift+T', run: toggleTheme },
-  { id: 'toggle-focus', group: '视图', label: '专注模式', hint: 'F11', run: toggleFocus },
-  { id: 'toggle-typewriter', group: '视图', label: '打字机模式', hint: '', run: toggleTypewriter },
+  { id: 'toggle-focus', group: '视图', label: '专注模式', hint: 'F8', run: toggleFocus },
+  { id: 'toggle-typewriter', group: '视图', label: '打字机模式', hint: 'F9', run: toggleTypewriter },
   { id: 'preferences', group: '视图', label: '外观偏好设置…', hint: 'Ctrl+,', run: openPreferences },
-  { id: 'bold', group: '编辑', label: '加粗', hint: 'Ctrl+B', run: () => wrapSelection(editor?.view, '**', '粗体') },
-  { id: 'italic', group: '编辑', label: '斜体', hint: 'Ctrl+I', run: () => wrapSelection(editor?.view, '*', '斜体') },
-  { id: 'link', group: '编辑', label: '插入链接', hint: 'Ctrl+K', run: () => insertLink(editor?.view) },
-  { id: 'task', group: '编辑', label: '切换任务列表', hint: '', run: () => toggleTaskAtCursor(editor?.view) },
+  { id: 'heading-1', group: '段落', label: '一级标题', hint: 'Ctrl+1', run: () => setHeadingLevel(editor?.view, 1) },
+  { id: 'heading-2', group: '段落', label: '二级标题', hint: 'Ctrl+2', run: () => setHeadingLevel(editor?.view, 2) },
+  { id: 'heading-3', group: '段落', label: '三级标题', hint: 'Ctrl+3', run: () => setHeadingLevel(editor?.view, 3) },
+  { id: 'heading-4', group: '段落', label: '四级标题', hint: 'Ctrl+4', run: () => setHeadingLevel(editor?.view, 4) },
+  { id: 'heading-5', group: '段落', label: '五级标题', hint: 'Ctrl+5', run: () => setHeadingLevel(editor?.view, 5) },
+  { id: 'heading-6', group: '段落', label: '六级标题', hint: 'Ctrl+6', run: () => setHeadingLevel(editor?.view, 6) },
+  { id: 'paragraph', group: '段落', label: '普通正文段落', hint: 'Ctrl+0', run: () => setHeadingLevel(editor?.view, 0) },
+  { id: 'blockquote', group: '段落', label: '引用块', hint: 'Ctrl+Shift+Q', run: () => toggleBlockquote(editor?.view) },
+  { id: 'code-block', group: '段落', label: '代码块', hint: 'Ctrl+Shift+K', run: () => insertCodeBlock(editor?.view) },
+  { id: 'unordered-list', group: '段落', label: '无序列表', hint: 'Ctrl+Shift+]', run: () => toggleList(editor?.view, false) },
+  { id: 'ordered-list', group: '段落', label: '有序列表', hint: 'Ctrl+Shift+[', run: () => toggleList(editor?.view, true) },
+  { id: 'task', group: '段落', label: '任务列表', hint: 'Ctrl+Shift+X', run: () => toggleTaskAtCursor(editor?.view) },
+  { id: 'insert-table', group: '段落', label: '插入表格', hint: 'Ctrl+T', run: () => insertTable(editor?.view) },
+  { id: 'bold', group: '格式', label: '加粗', hint: 'Ctrl+B', run: () => wrapSelection(editor?.view, '**', '粗体') },
+  { id: 'italic', group: '格式', label: '斜体', hint: 'Ctrl+I', run: () => wrapSelection(editor?.view, '*', '斜体') },
+  { id: 'strike', group: '格式', label: '删除线', hint: 'Alt+Shift+5', run: () => wrapSelection(editor?.view, '~~', '删除线') },
+  { id: 'inline-code', group: '格式', label: '行内代码', hint: 'Ctrl+Shift+`', run: () => wrapSelection(editor?.view, '`', '代码') },
+  { id: 'link', group: '格式', label: '插入链接', hint: 'Ctrl+K', run: () => insertLink(editor?.view) },
+  { id: 'clear-format', group: '格式', label: '清除格式', hint: 'Ctrl+\\', run: () => clearInlineFormatting(editor?.view) },
+  { id: 'select-line', group: '编辑', label: '选中当前行', hint: 'Ctrl+L', run: () => selectCurrentLine(editor?.view) },
+  { id: 'line-below', group: '编辑', label: '下方插入空行', hint: 'Ctrl+Enter', run: () => insertLineBelow(editor?.view) },
   { id: 'find', group: '编辑', label: '在当前文档中查找', hint: 'Ctrl+F', run: () => editor && openSearchPanel(editor.view) },
   { id: 'show-about', group: '帮助', label: '关于 FuckTypora', hint: '', run: showAbout }
 ];
@@ -1996,15 +3128,46 @@ function showAbout() {
 
 const commandById = new Map(commandDefinitions.map((command) => [command.id, command]));
 
+function readRecentCommandIds() {
+  try {
+    const raw = localStorage.getItem('fucktypora-recent-commands');
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed)
+      ? parsed.filter((id) => commandById.has(id)).slice(0, 5)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function recordRecentCommand(commandId) {
+  if (commandId === 'open-palette' || commandId === 'quick-open') return;
+  recentCommandIds = [
+    commandId,
+    ...recentCommandIds.filter((id) => id !== commandId)
+  ].slice(0, 5);
+  try {
+    localStorage.setItem(
+      'fucktypora-recent-commands',
+      JSON.stringify(recentCommandIds)
+    );
+  } catch {
+    // Optional history persistence.
+  }
+}
+
 async function runCommand(commandId) {
   const command = commandById.get(commandId);
   if (!command) return false;
   const result = await command.run();
+  if (result !== false) {
+    recordRecentCommand(commandId);
+  }
   return result !== false;
 }
 
 function commandButtons() {
-  return [...elements.commandList.querySelectorAll('[data-command-id]')];
+  return [...elements.commandList.querySelectorAll('.command-item')];
 }
 
 function selectCommand(index) {
@@ -2023,45 +3186,153 @@ function selectCommand(index) {
   });
 }
 
+function createCommandItemButton({ label, hint = '', dataset = {} }) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'command-item';
+  button.setAttribute('role', 'option');
+  for (const [key, value] of Object.entries(dataset)) {
+    button.dataset[key] = String(value);
+  }
+  button.innerHTML = `<span>${escapeHtml(label)}</span>${
+    hint ? `<kbd>${escapeHtml(hint)}</kbd>` : ''
+  }`;
+  return button;
+}
+
 function renderCommandList(query = '') {
-  const normalized = query.trim().toLowerCase();
-  const commands = commandDefinitions.filter((command) =>
-    `${command.group} ${command.label} ${command.id} ${command.hint}`
-      .toLowerCase()
-      .includes(normalized)
-  );
+  const raw = String(query ?? '');
+  const trimmed = raw.trim();
   elements.commandList.replaceChildren();
 
-  let currentGroup = '';
-  for (const command of commands) {
-    if (command.group !== currentGroup) {
-      currentGroup = command.group;
-      const heading = document.createElement('div');
-      heading.className = 'command-group-label';
-      heading.textContent = currentGroup;
-      elements.commandList.append(heading);
+  if (trimmed.startsWith('@')) {
+    const headingQuery = trimmed.slice(1).trim();
+    const matched = state.headings
+      .map((heading) => ({
+        heading,
+        score: headingQuery ? fuzzyScore(heading.text, headingQuery) : 1
+      }))
+      .filter((item) => item.score > 0);
+
+    if (!matched.length) {
+      elements.commandList.append(
+        createPlainTextElement('p', '没有匹配的标题', 'command-empty')
+      );
+      commandSelectionIndex = -1;
+      return;
     }
 
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'command-item';
-    button.dataset.commandId = command.id;
-    button.setAttribute('role', 'option');
-    button.innerHTML = `<span>${escapeHtml(command.label)}</span>${
-      command.hint ? `<kbd>${escapeHtml(command.hint)}</kbd>` : ''
-    }`;
-    elements.commandList.append(button);
+    const label = document.createElement('div');
+    label.className = 'command-group-label';
+    label.textContent = '跳转到标题';
+    elements.commandList.append(label);
+
+    for (const { heading } of matched) {
+      elements.commandList.append(
+        createCommandItemButton({
+          label: `${'  '.repeat(Math.max(0, heading.level - 1))}${heading.text}`,
+          hint: `H${heading.level} · 第 ${heading.line} 行`,
+          dataset: { paletteLine: heading.line }
+        })
+      );
+    }
+    selectCommand(0);
+    return;
   }
 
-  if (!commands.length) {
-    const empty = document.createElement('p');
-    empty.className = 'command-empty';
-    empty.textContent = '没有匹配的命令';
-    elements.commandList.append(empty);
+  if (trimmed.startsWith(':')) {
+    const totalLines = editor?.view.state.doc.lines ?? 1;
+    const requested = Number.parseInt(trimmed.slice(1).trim(), 10);
+    const targetLine = Number.isFinite(requested)
+      ? Math.min(Math.max(requested, 1), totalLines)
+      : 1;
+    const label = document.createElement('div');
+    label.className = 'command-group-label';
+    label.textContent = '跳转到行';
+    elements.commandList.append(label);
+    elements.commandList.append(
+      createCommandItemButton({
+        label: `跳转到第 ${targetLine} 行（共 ${totalLines} 行）`,
+        hint: `:${targetLine}`,
+        dataset: { paletteLine: targetLine }
+      })
+    );
+    selectCommand(0);
+    return;
+  }
+
+  if (!trimmed) {
+    const recentSet = new Set(recentCommandIds);
+    if (recentCommandIds.length) {
+      const heading = document.createElement('div');
+      heading.className = 'command-group-label';
+      heading.textContent = '最近使用';
+      elements.commandList.append(heading);
+      for (const id of recentCommandIds) {
+        const command = commandById.get(id);
+        if (!command) continue;
+        elements.commandList.append(
+          createCommandItemButton({
+            label: command.label,
+            hint: command.hint,
+            dataset: { commandId: command.id }
+          })
+        );
+      }
+    }
+
+    let currentGroup = '';
+    for (const command of commandDefinitions) {
+      if (recentSet.has(command.id)) continue;
+      if (command.group !== currentGroup) {
+        currentGroup = command.group;
+        const heading = document.createElement('div');
+        heading.className = 'command-group-label';
+        heading.textContent = currentGroup;
+        elements.commandList.append(heading);
+      }
+      elements.commandList.append(
+        createCommandItemButton({
+          label: command.label,
+          hint: command.hint,
+          dataset: { commandId: command.id }
+        })
+      );
+    }
+    selectCommand(0);
+    return;
+  }
+
+  const scored = commandDefinitions
+    .map((command) => ({
+      command,
+      score: Math.max(
+        fuzzyScore(command.label, trimmed),
+        fuzzyScore(command.group, trimmed),
+        fuzzyScore(command.id, trimmed),
+        fuzzyScore(command.hint, trimmed)
+      )
+    }))
+    .filter((item) => item.score > 0)
+    .sort((left, right) => right.score - left.score);
+
+  if (!scored.length) {
+    elements.commandList.append(
+      createPlainTextElement('p', '没有匹配的命令', 'command-empty')
+    );
     commandSelectionIndex = -1;
     return;
   }
 
+  for (const { command } of scored) {
+    elements.commandList.append(
+      createCommandItemButton({
+        label: command.label,
+        hint: command.hint,
+        dataset: { commandId: command.id }
+      })
+    );
+  }
   selectCommand(0);
 }
 
@@ -2080,14 +3351,457 @@ function closeCommandPalette() {
   editor?.focus();
 }
 
+function quickOpenButtons() {
+  return [...elements.quickOpenList.querySelectorAll('[data-quick-open-path]')];
+}
+
+function selectQuickOpen(index) {
+  const buttons = quickOpenButtons();
+  if (!buttons.length) {
+    quickOpenSelectionIndex = -1;
+    return;
+  }
+  const next = Math.min(Math.max(index, 0), buttons.length - 1);
+  quickOpenSelectionIndex = next;
+  buttons.forEach((button, buttonIndex) => {
+    const selected = buttonIndex === next;
+    button.classList.toggle('is-selected', selected);
+    button.setAttribute('aria-selected', String(selected));
+    if (selected) button.scrollIntoView?.({ block: 'nearest' });
+  });
+}
+
+function renderQuickOpenList(query = '') {
+  if (!elements.quickOpenList) return;
+  const trimmed = String(query ?? '').trim();
+  const scored = quickOpenEntries
+    .map((entry) => ({
+      entry,
+      score: trimmed
+        ? Math.max(
+            fuzzyScore(entry.name, trimmed),
+            fuzzyScore(entry.subtitle || entry.path, trimmed)
+          )
+        : 1
+    }))
+    .filter((item) => item.score > 0)
+    .sort((left, right) => right.score - left.score)
+    .slice(0, 40);
+
+  elements.quickOpenList.replaceChildren();
+  if (!scored.length) {
+    elements.quickOpenList.append(
+      createPlainTextElement('p', '没有匹配的文档', 'command-empty')
+    );
+    quickOpenSelectionIndex = -1;
+    return;
+  }
+
+  for (const { entry } of scored) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'command-item quick-open-item';
+    button.dataset.quickOpenPath = entry.path;
+    button.setAttribute('role', 'option');
+    button.title = entry.path;
+    const sub = entry.subtitle || getCompactDirectory(entry.path);
+    button.innerHTML = `<span class="quick-open-name">${escapeHtml(
+      entry.name
+    )}</span>${
+      sub ? `<span class="quick-open-path">${escapeHtml(sub)}</span>` : ''
+    }`;
+    elements.quickOpenList.append(button);
+  }
+  selectQuickOpen(0);
+}
+
+async function openQuickOpen() {
+  if (!elements.quickOpenDialog) return false;
+  const seen = new Set();
+  const combined = [];
+
+  for (const entry of recentEntries) {
+    const key = String(entry.path ?? '').toLowerCase();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    combined.push({
+      name: entry.name,
+      path: entry.path,
+      subtitle: getCompactDirectory(entry.path)
+    });
+  }
+
+  if (activeFolder?.folderPath && desktop?.files?.listFolderFiles) {
+    try {
+      const folderFiles = await desktop.files.listFolderFiles(activeFolder.folderPath);
+      for (const entry of folderFiles ?? []) {
+        const key = String(entry.path ?? '').toLowerCase();
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        combined.push({
+          name: entry.name,
+          path: entry.path,
+          subtitle: entry.relativePath || getCompactDirectory(entry.path)
+        });
+      }
+    } catch {
+      // Keep recent entries when folder listing fails.
+    }
+  }
+
+  quickOpenEntries = combined;
+  elements.quickOpenInput.value = '';
+  renderQuickOpenList();
+  if (!elements.quickOpenDialog.open) {
+    elements.quickOpenDialog.showModal();
+  }
+  elements.quickOpenInput.focus();
+  return true;
+}
+
+function closeQuickOpen() {
+  if (elements.quickOpenDialog?.open) elements.quickOpenDialog.close();
+  editor?.focus();
+}
+
+function closeEditorContextMenu() {
+  if (!elements.contextMenu || elements.contextMenu.hidden) return;
+  elements.contextMenu.hidden = true;
+  elements.contextMenu.replaceChildren();
+}
+
+async function copyTextToClipboard(text, statusMessage) {
+  try {
+    await navigator.clipboard?.writeText?.(String(text ?? ''));
+    if (statusMessage) setStatus(statusMessage);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function runClipboardEditAction(action) {
+  const view = editor?.view;
+  if (!view) return false;
+  view.focus();
+  if (action === 'selectAll') {
+    view.dispatch({
+      selection: { anchor: 0, head: view.state.doc.length }
+    });
+    return true;
+  }
+  if (desktop?.system?.editAction) {
+    return desktop.system.editAction(action);
+  }
+  const { from, to } = view.state.selection.main;
+  if ((action === 'copy' || action === 'cut') && from !== to) {
+    const selected = view.state.sliceDoc(from, to);
+    await navigator.clipboard?.writeText?.(selected);
+    if (action === 'cut') {
+      view.dispatch({ changes: { from, to, insert: '' }, selection: { anchor: from } });
+    }
+    return true;
+  }
+  if (action === 'paste') {
+    const text = await navigator.clipboard?.readText?.();
+    if (typeof text === 'string') {
+      view.dispatch({
+        changes: { from, to, insert: text },
+        selection: { anchor: from + text.length }
+      });
+    }
+    return true;
+  }
+  return false;
+}
+
+const CONTEXT_MENU_GROUPS = [
+  [
+    { label: '撤销', hint: 'Ctrl+Z', run: () => editor && undo(editor.view) },
+    { label: '重做', hint: 'Ctrl+Y', run: () => editor && redo(editor.view) },
+    { label: '剪切', hint: 'Ctrl+X', run: () => runClipboardEditAction('cut') },
+    { label: '复制', hint: 'Ctrl+C', run: () => runClipboardEditAction('copy') },
+    { label: '粘贴', hint: 'Ctrl+V', run: () => runClipboardEditAction('paste') },
+    { label: '全选', hint: 'Ctrl+A', run: () => runClipboardEditAction('selectAll') }
+  ],
+  [
+    { commandId: 'bold', label: '加粗', hint: 'Ctrl+B' },
+    { commandId: 'italic', label: '斜体', hint: 'Ctrl+I' },
+    { commandId: 'strike', label: '删除线', hint: 'Alt+Shift+5' },
+    { commandId: 'inline-code', label: '行内代码', hint: 'Ctrl+Shift+`' },
+    { commandId: 'link', label: '插入链接', hint: 'Ctrl+K' },
+    { commandId: 'clear-format', label: '清除格式', hint: 'Ctrl+\\' }
+  ],
+  [
+    { commandId: 'heading-1', label: '一级标题', hint: 'Ctrl+1' },
+    { commandId: 'heading-2', label: '二级标题', hint: 'Ctrl+2' },
+    { commandId: 'heading-3', label: '三级标题', hint: 'Ctrl+3' },
+    { commandId: 'paragraph', label: '普通段落', hint: 'Ctrl+0' }
+  ],
+  [
+    { commandId: 'blockquote', label: '引用块', hint: 'Ctrl+Shift+Q' },
+    { commandId: 'code-block', label: '代码块', hint: 'Ctrl+Shift+K' },
+    { commandId: 'unordered-list', label: '无序列表', hint: 'Ctrl+Shift+]' },
+    { commandId: 'ordered-list', label: '有序列表', hint: 'Ctrl+Shift+[' },
+    { commandId: 'task', label: '任务列表', hint: 'Ctrl+Shift+X' },
+    { commandId: 'insert-table', label: '插入表格', hint: 'Ctrl+T' }
+  ],
+  [
+    { commandId: 'toggle-source', label: '切换源码模式', hint: 'Ctrl+/' }
+  ]
+];
+
+function openContextMenu(clientX, clientY, groups) {
+  const menu = elements.contextMenu;
+  if (!menu) return;
+  menu.replaceChildren();
+
+  groups.forEach((group, groupIndex) => {
+    if (groupIndex > 0) {
+      const divider = document.createElement('div');
+      divider.className = 'context-menu-separator';
+      divider.setAttribute('role', 'separator');
+      menu.append(divider);
+    }
+    group.forEach((item) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'context-menu-item';
+      button.setAttribute('role', 'menuitem');
+      if (item.commandId) button.dataset.contextCommand = item.commandId;
+      else button.dataset.contextCustom = item.label;
+      button.innerHTML = `<span>${escapeHtml(item.label)}</span>${
+        item.hint ? `<kbd>${escapeHtml(item.hint)}</kbd>` : ''
+      }`;
+      button.addEventListener('click', (event) => {
+        event.stopPropagation();
+        closeEditorContextMenu();
+        if (item.commandId) void runCommand(item.commandId);
+        else void item.run?.();
+      });
+      menu.append(button);
+    });
+  });
+
+  menu.hidden = false;
+  const width = menu.offsetWidth || 220;
+  const height = menu.offsetHeight || 360;
+  const maxLeft = Math.max(8, (window.innerWidth || 1280) - width - 8);
+  const maxTop = Math.max(8, (window.innerHeight || 800) - height - 8);
+  menu.style.left = `${Math.min(Math.max(8, clientX), maxLeft)}px`;
+  menu.style.top = `${Math.min(Math.max(8, clientY), maxTop)}px`;
+  menu.querySelector('.context-menu-item')?.focus();
+}
+
+function openEditorContextMenu(clientX, clientY, { linkHref = '', imageSource = '' } = {}) {
+  const groups = [];
+  const contextItems = [];
+  if (linkHref) {
+    contextItems.push(
+      { label: '打开链接', run: () => openLinkTarget(linkHref) },
+      { label: '复制链接地址', run: () => copyTextToClipboard(linkHref, '已复制链接地址') }
+    );
+  }
+  if (imageSource) {
+    contextItems.push({
+      label: '复制图片路径',
+      run: () => copyTextToClipboard(imageSource, '已复制图片路径')
+    });
+    if (
+      desktop?.files?.revealImage &&
+      !/^(?:https?:|data:|blob:)/iu.test(imageSource)
+    ) {
+      contextItems.push({
+        label: '在资源管理器中显示图片',
+        run: () => desktop.files.revealImage(state.path, imageSource)
+      });
+    }
+  }
+  if (contextItems.length) {
+    groups.push(contextItems);
+  }
+  groups.push(...CONTEXT_MENU_GROUPS);
+  openContextMenu(clientX, clientY, groups);
+}
+
+async function createMarkdownFileInFolder(targetFolderPath) {
+  if (!targetFolderPath || !desktop?.files?.createInFolder) return false;
+  const name = await askTextInput({
+    title: '新建 Markdown 文档',
+    label: '文件名',
+    initialValue: '未命名.md',
+    confirmLabel: '创建'
+  });
+  if (!name || !name.trim()) return false;
+  try {
+    const created = await desktop.files.createInFolder(targetFolderPath, name);
+    await refreshFolderTree();
+    if (created?.path) {
+      await openDocumentAtPath(created.path);
+    }
+    return true;
+  } catch (error) {
+    reportError(String(error?.message || '创建文件失败'), error);
+    return false;
+  }
+}
+
+async function renameFolderEntry(entry) {
+  if (!entry?.path || !desktop?.files?.rename) return false;
+  const nextName = await askTextInput({
+    title: '重命名文档',
+    label: '新文件名',
+    initialValue: entry.name,
+    confirmLabel: '重命名'
+  });
+  if (!nextName || !nextName.trim()) return false;
+  try {
+    const result = await desktop.files.rename(entry.path, nextName);
+    const oldKey = entry.path.toLowerCase();
+    for (const tab of tabs) {
+      if (String(tab.state?.path ?? '').toLowerCase() === oldKey) {
+        tab.state = patchState(tab.state, {
+          path: result.newPath,
+          title: result.name
+        });
+        if (tab.id === activeTabId) {
+          state = tab.state;
+        }
+      }
+    }
+    if (String(state.path ?? '').toLowerCase() === oldKey) {
+      try {
+        localStorage.setItem('fucktypora-last-document', result.newPath);
+      } catch {
+        // Optional session persistence.
+      }
+    }
+    refreshDocumentChrome();
+    await Promise.all([refreshFolderTree(), loadRecentDocuments()]);
+    setStatus(`已重命名为 ${result.name}`);
+    return true;
+  } catch (error) {
+    reportError(String(error?.message || '重命名失败'), error);
+    return false;
+  }
+}
+
+async function trashFolderEntry(entry) {
+  if (!entry?.path || !desktop?.files?.trash) return false;
+  const decision = await askDecision({
+    title: '移至回收站？',
+    message: `确定要将“${entry.name}”移至回收站吗？`,
+    saveLabel: '移至回收站',
+    cancelLabel: '取消',
+    showDiscard: false
+  });
+  if (decision !== 'save') return false;
+  try {
+    await desktop.files.trash(entry.path);
+    if (String(state.path ?? '').toLowerCase() === entry.path.toLowerCase()) {
+      markExternalFileDeleted();
+    }
+    await Promise.all([refreshFolderTree(), loadRecentDocuments()]);
+    setStatus(`已将 ${entry.name} 移至回收站`);
+    return true;
+  } catch (error) {
+    reportError('删除文件失败', error);
+    return false;
+  }
+}
+
+function openFolderContextMenu(clientX, clientY, entry) {
+  if (!entry?.path) return;
+  if (entry.isDirectory) {
+    openContextMenu(clientX, clientY, [
+      [
+        {
+          label: '在此新建 Markdown',
+          run: () => createMarkdownFileInFolder(entry.path)
+        },
+        {
+          label: '进入此目录',
+          run: () => loadFolderAtPath(entry.path, { pinned: true })
+        },
+        {
+          label: '在资源管理器中显示',
+          run: () => desktop?.files?.reveal?.(entry.path)
+        }
+      ]
+    ]);
+    return;
+  }
+
+  openContextMenu(clientX, clientY, [
+    [
+      { label: '打开', run: () => openDocumentAtPath(entry.path) },
+      { label: '重命名…', run: () => renameFolderEntry(entry) },
+      {
+        label: '在资源管理器中显示',
+        run: () => desktop?.files?.reveal?.(entry.path)
+      }
+    ],
+    [{ label: '移至回收站', run: () => trashFolderEntry(entry) }]
+  ]);
+}
+
+async function openLinkTarget(rawHref) {
+  const href = String(rawHref ?? '').trim();
+  if (!href) return;
+  if (href.startsWith('#')) {
+    let id = href.slice(1);
+    try {
+      id = decodeURIComponent(id);
+    } catch {
+      // Keep the raw fragment when it is not valid percent-encoding.
+    }
+    if (state.viewMode === 'split') {
+      const target =
+        [...elements.preview.querySelectorAll('[id]')].find(
+          (element) => element.id === id
+        ) || document.getElementById(id);
+      target?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      return;
+    }
+    if (editor) {
+      const used = new Set();
+      const matched = extractHeadings(editor.getValue()).find((heading) => {
+        const base = slugifyHeading(heading.text) || 'section';
+        let slug = base;
+        let suffix = 1;
+        while (used.has(slug)) {
+          slug = `${base}-${suffix}`;
+          suffix += 1;
+        }
+        used.add(slug);
+        return slug === id;
+      });
+      if (matched) jumpToLine(editor.view, matched.line);
+    }
+    return;
+  }
+
+  try {
+    await desktop.system.openExternal(href);
+  } catch (error) {
+    reportError('无法打开外部链接', error);
+  }
+}
+
 function handleKeyboard(event) {
   if (event.defaultPrevented) return;
   const ctrl = event.ctrlKey || event.metaKey;
   const shift = event.shiftKey;
   let commandId = null;
 
-  if (event.key === 'F11') commandId = 'toggle-focus';
-  else if (
+  if (event.key === 'Escape' && elements.contextMenu && !elements.contextMenu.hidden) {
+    event.preventDefault();
+    closeEditorContextMenu();
+    editor?.focus();
+    return;
+  }
+
+  if (
     event.key === 'Escape' &&
     state.viewMode === 'instant' &&
     editor?.isEditing()
@@ -2095,13 +3809,24 @@ function handleKeyboard(event) {
     event.preventDefault();
     exitInstantEditing();
     return;
-  } else if (event.key === 'Escape' && state.focused) {
+  }
+
+  if (event.key === 'F11' || event.key === 'F8') commandId = 'toggle-focus';
+  else if (event.key === 'F9') commandId = 'toggle-typewriter';
+  else if (event.key === 'Escape' && state.focused) {
     event.preventDefault();
     toggleFocus();
     return;
   } else if (ctrl && shift && event.code === 'KeyS') commandId = 'save-as';
   else if (ctrl && shift && event.code === 'KeyP') commandId = 'open-palette';
+  else if (ctrl && !shift && event.code === 'KeyP') commandId = 'quick-open';
+  else if (ctrl && shift && event.code === 'KeyD') commandId = 'export-pdf';
+  else if (ctrl && !shift && event.code === 'KeyW') commandId = 'close-tab';
+  else if (ctrl && shift && event.key === 'Tab') commandId = 'prev-tab';
+  else if (ctrl && !shift && event.key === 'Tab') commandId = 'next-tab';
   else if (ctrl && shift && event.code === 'KeyT') commandId = 'toggle-theme';
+  else if (ctrl && shift && event.code === 'KeyL') commandId = 'toggle-sidebar';
+  else if (ctrl && !shift && event.code === 'Slash') commandId = 'toggle-source';
   else if (ctrl && shift && event.code === 'Digit1') commandId = 'instant-mode';
   else if (ctrl && shift && event.code === 'Digit2') commandId = 'source-mode';
   else if (ctrl && shift && event.code === 'Digit3') commandId = 'split-mode';
@@ -2192,39 +3917,99 @@ function bindEvents() {
     event.preventDefault();
 
     const rawHref = anchor.getAttribute('href') || '';
-    if (rawHref.startsWith('#')) {
-      let id = rawHref.slice(1);
-      try {
-        id = decodeURIComponent(id);
-      } catch {
-        // Keep the raw fragment when it is not valid percent-encoding.
-      }
-      const target =
-        [...elements.preview.querySelectorAll('[id]')].find(
-          (element) => element.id === id
-        ) || document.getElementById(id);
-      target?.scrollIntoView({ block: 'start', behavior: 'smooth' });
-      return;
-    }
+    await openLinkTarget(rawHref.startsWith('#') ? rawHref : anchor.href);
+  });
 
-    try {
-      await desktop.system.openExternal(anchor.href);
-    } catch (error) {
-      reportError('无法打开外部链接', error);
+  document.addEventListener('pointerdown', (event) => {
+    if (elements.contextMenu && !elements.contextMenu.hidden) {
+      if (!elements.contextMenu.contains(event.target)) {
+        closeEditorContextMenu();
+      }
     }
+  });
+  window.addEventListener('blur', closeEditorContextMenu);
+
+  elements.contextMenu?.addEventListener('keydown', (event) => {
+    const items = [...elements.contextMenu.querySelectorAll('.context-menu-item')];
+    if (!items.length) return;
+    const currentIndex = items.indexOf(document.activeElement);
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      items[(currentIndex + 1 + items.length) % items.length].focus();
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      items[(currentIndex - 1 + items.length) % items.length].focus();
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      items[0].focus();
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      items[items.length - 1].focus();
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      closeEditorContextMenu();
+      editor?.focus();
+    }
+  });
+
+  elements.folderList?.addEventListener('contextmenu', (event) => {
+    const folderItem = event.target.closest('[data-folder-path]');
+    if (!folderItem) return;
+    event.preventDefault();
+    event.stopPropagation();
+    openFolderContextMenu(event.clientX, event.clientY, {
+      path: folderItem.dataset.folderPath,
+      name:
+        folderItem.querySelector('.folder-item-name')?.textContent ||
+        folderItem.dataset.folderPath,
+      isDirectory: folderItem.dataset.isDirectory === 'true'
+    });
+  });
+
+  elements.folderFilter?.addEventListener('input', () => {
+    folderFilterQuery = elements.folderFilter.value;
+    renderFolderPanel();
+  });
+
+  elements.outlineFilter?.addEventListener('input', () => {
+    outlineFilterQuery = elements.outlineFilter.value;
+    renderOutline();
   });
 
   root.addEventListener('click', async (event) => {
     const prefAction = event.target.closest('[data-pref-action]');
     if (prefAction) {
       const action = prefAction.dataset.prefAction;
-      if (action === 'cancel') closePreferences();
+      if (action === 'cancel') closePreferences({ revert: true });
       else if (action === 'save') return;
       else if (action === 'reset') {
         elements.prefFontSize.value = String(DEFAULT_PREFERENCES.fontSize);
         elements.prefMeasure.value = String(DEFAULT_PREFERENCES.measure);
         elements.prefFont.value = DEFAULT_PREFERENCES.font;
+        if (elements.prefTheme) elements.prefTheme.value = 'system';
+        if (elements.prefAutoPair) elements.prefAutoPair.checked = DEFAULT_SETTINGS.autoPair;
+        if (elements.prefAutoSave) elements.prefAutoSave.checked = DEFAULT_SETTINGS.autoSave;
+        if (elements.prefRestoreSession) {
+          elements.prefRestoreSession.checked = DEFAULT_SETTINGS.restoreSession;
+        }
+        if (elements.prefSpellcheck) {
+          elements.prefSpellcheck.checked = DEFAULT_SETTINGS.spellcheck;
+        }
+        previewPreferencesFromForm();
       }
+      return;
+    }
+
+    const closeTabButton = event.target.closest('[data-close-tab]');
+    if (closeTabButton) {
+      event.stopPropagation();
+      void closeTab(closeTabButton.dataset.closeTab);
+      return;
+    }
+
+    const tabButton = event.target.closest('[data-tab-id]');
+    if (tabButton) {
+      activateTab(tabButton.dataset.tabId);
       return;
     }
 
@@ -2234,11 +4019,44 @@ function bindEvents() {
       return;
     }
 
+    const paletteLineButton = event.target.closest('[data-palette-line]');
+    if (paletteLineButton && editor) {
+      const line = Number(paletteLineButton.dataset.paletteLine);
+      closeCommandPalette();
+      jumpToLine(editor.view, line);
+      updateActiveOutline(line);
+      if (state.viewMode === 'split') {
+        requestScrollFrame(() => {
+          requestScrollFrame(syncPreviewFromEditor);
+        });
+      }
+      return;
+    }
+
+    const quickOpenButton = event.target.closest('[data-quick-open-path]');
+    if (quickOpenButton) {
+      const targetPath = quickOpenButton.dataset.quickOpenPath;
+      closeQuickOpen();
+      if (targetPath) void openDocumentAtPath(targetPath);
+      return;
+    }
+
     const commandButton = event.target.closest('[data-command-id]');
     if (commandButton) {
       const commandId = commandButton.dataset.commandId;
       closeCommandPalette();
       void runCommand(commandId);
+      return;
+    }
+
+    const folderItem = event.target.closest('[data-folder-path]');
+    if (folderItem) {
+      const targetPath = folderItem.dataset.folderPath;
+      if (folderItem.dataset.isDirectory === 'true') {
+        void toggleFolderExpanded(targetPath);
+      } else if (targetPath) {
+        void openDocumentAtPath(targetPath);
+      }
       return;
     }
 
@@ -2262,6 +4080,16 @@ function bindEvents() {
           reportError('移除最近文档失败', error);
         }
       }
+      return;
+    }
+
+    const outlineToggle = event.target.closest('[data-outline-toggle]');
+    if (outlineToggle) {
+      event.stopPropagation();
+      const line = Number(outlineToggle.dataset.outlineToggle);
+      if (collapsedOutlineLines.has(line)) collapsedOutlineLines.delete(line);
+      else collapsedOutlineLines.add(line);
+      renderOutline();
       return;
     }
 
@@ -2297,6 +4125,9 @@ function bindEvents() {
       case 'toggle-sidebar':
         toggleSidebar();
         break;
+      case 'toggle-source-mode':
+        toggleSourceMode();
+        break;
       case 'toggle-theme':
         toggleTheme();
         break;
@@ -2315,6 +4146,34 @@ function bindEvents() {
       case 'open-document':
         void openDocumentFromDialog();
         break;
+      case 'open-folder':
+        void openFolderFromDialog();
+        break;
+      case 'folder-new-file':
+        if (activeFolder?.folderPath) {
+          void createMarkdownFileInFolder(activeFolder.folderPath);
+        }
+        break;
+      case 'folder-refresh':
+        void refreshFolderTree();
+        break;
+      case 'clear-recent':
+        if (desktop?.files?.clearRecent) {
+          try {
+            await desktop.files.clearRecent();
+            await loadRecentDocuments();
+            setStatus('已清空最近文档');
+          } catch (error) {
+            reportError('清空最近文档失败', error);
+          }
+        }
+        break;
+      case 'folder-up':
+        if (activeFolder?.folderPath) {
+          const parent = getParentDirectory(activeFolder.folderPath);
+          if (parent) void loadFolderAtPath(parent, { pinned: true });
+        }
+        break;
       case 'restore-recovery':
         void restoreNextRecovery();
         break;
@@ -2326,6 +4185,9 @@ function bindEvents() {
         break;
       case 'keep-external':
         keepCurrentExternalVersion();
+        break;
+      case 'save-as-deleted':
+        void saveDocument(true);
         break;
       case 'dismiss-warning': {
         const warningId = actionButton.dataset.warningId;
@@ -2369,12 +4231,60 @@ function bindEvents() {
     }
   });
   elements.commandList.addEventListener('pointermove', (event) => {
-    const button = event.target.closest('[data-command-id]');
+    const button = event.target.closest('.command-item');
     if (!button) return;
     const buttons = commandButtons();
     const index = buttons.indexOf(button);
     if (index >= 0 && index !== commandSelectionIndex) selectCommand(index);
   });
+
+  elements.quickOpenDialog?.addEventListener('cancel', (event) => {
+    event.preventDefault();
+    closeQuickOpen();
+  });
+  elements.quickOpenInput?.addEventListener('input', () => {
+    renderQuickOpenList(elements.quickOpenInput.value);
+  });
+  elements.quickOpenInput?.addEventListener('keydown', (event) => {
+    const buttons = quickOpenButtons();
+    if (!buttons.length) return;
+
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      selectQuickOpen(quickOpenSelectionIndex + 1);
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      selectQuickOpen(quickOpenSelectionIndex - 1);
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      selectQuickOpen(0);
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      selectQuickOpen(buttons.length - 1);
+    } else if (event.key === 'Enter') {
+      event.preventDefault();
+      (buttons[quickOpenSelectionIndex] ?? buttons[0]).click();
+    }
+  });
+  elements.quickOpenList?.addEventListener('pointermove', (event) => {
+    const button = event.target.closest('[data-quick-open-path]');
+    if (!button) return;
+    const buttons = quickOpenButtons();
+    const index = buttons.indexOf(button);
+    if (index >= 0 && index !== quickOpenSelectionIndex) selectQuickOpen(index);
+  });
+
+  elements.inputDialog?.addEventListener('cancel', (event) => {
+    event.preventDefault();
+    finishTextInput(null);
+  });
+  elements.inputDialog?.addEventListener('submit', (event) => {
+    event.preventDefault();
+    finishTextInput(elements.inputDialogField?.value ?? '');
+  });
+  elements.inputDialog
+    ?.querySelector('[data-input-action="cancel"]')
+    ?.addEventListener('click', () => finishTextInput(null));
 
   elements.decisionDialog.addEventListener('cancel', (event) => {
     event.preventDefault();
@@ -2382,30 +4292,72 @@ function bindEvents() {
   });
   elements.preferences.addEventListener('cancel', (event) => {
     event.preventDefault();
-    closePreferences();
+    closePreferences({ revert: true });
   });
   elements.preferences.addEventListener('submit', (event) => {
     event.preventDefault();
     applyPreferencesFromForm();
   });
+  elements.prefFontSize?.addEventListener('input', previewPreferencesFromForm);
+  elements.prefMeasure?.addEventListener('input', previewPreferencesFromForm);
+  elements.prefFont?.addEventListener('change', previewPreferencesFromForm);
+  elements.prefTheme?.addEventListener('change', previewPreferencesFromForm);
+  prefersDarkQuery.addEventListener?.('change', () => {
+    if (themeMode === 'system') {
+      applyTheme('system', { persist: false });
+    }
+  });
   window.addEventListener('keydown', handleKeyboard);
+
+  function describeDragPayload(dataTransfer) {
+    const fileItems = [...(dataTransfer?.items ?? [])].filter(
+      (item) => item.kind === 'file'
+    );
+    if (!fileItems.length) {
+      return '松开以打开文档，或把图片插入当前文档';
+    }
+    const imageCount = fileItems.filter((item) =>
+      String(item.type).startsWith('image/')
+    ).length;
+    if (imageCount > 0 && imageCount === fileItems.length) {
+      return imageCount === 1
+        ? '松开以插入图片'
+        : `松开以插入 ${imageCount} 张图片`;
+    }
+    if (imageCount === 0) {
+      return '松开以打开文档';
+    }
+    return '松开以打开文档，或把图片插入当前文档';
+  }
+
+  function hideDropOverlay() {
+    dragDepth = 0;
+    elements.dropOverlay.classList.remove('is-visible');
+  }
 
   window.addEventListener('dragenter', (event) => {
     if (!event.dataTransfer?.types?.includes('Files')) return;
     event.preventDefault();
+    dragDepth += 1;
+    if (elements.dropOverlayLabel) {
+      elements.dropOverlayLabel.textContent = describeDragPayload(event.dataTransfer);
+    }
     elements.dropOverlay.classList.add('is-visible');
   });
   window.addEventListener('dragover', (event) => {
     if (event.dataTransfer?.types?.includes('Files')) event.preventDefault();
   });
-  window.addEventListener('dragleave', (event) => {
-    if (event.clientX <= 0 || event.clientY <= 0) {
-      elements.dropOverlay.classList.remove('is-visible');
+  window.addEventListener('dragleave', () => {
+    if (dragDepth > 0) dragDepth -= 1;
+    if (dragDepth === 0) {
+      hideDropOverlay();
     }
   });
+  window.addEventListener('dragend', hideDropOverlay);
+  window.addEventListener('blur', hideDropOverlay);
   window.addEventListener('drop', async (event) => {
     event.preventDefault();
-    elements.dropOverlay.classList.remove('is-visible');
+    hideDropOverlay();
     const files = [...(event.dataTransfer?.files ?? [])];
     if (!files.length || !desktop?.files?.pathForDroppedFile) return;
 
@@ -2415,54 +4367,125 @@ function bindEvents() {
         IMAGE_FILE_PATTERN.test(file.name || '')
     );
     if (imageFiles.length) {
-      await insertDroppedImages(imageFiles);
+      let dropPos = null;
+      if (editor?.view?.posAtCoords && (event.clientX > 0 || event.clientY > 0)) {
+        try {
+          dropPos = editor.view.posAtCoords({
+            x: event.clientX,
+            y: event.clientY
+          });
+        } catch {
+          dropPos = null;
+        }
+      }
+      await insertDroppedImages(
+        imageFiles,
+        Number.isInteger(dropPos) ? dropPos : null
+      );
       return;
     }
 
     const filePath = desktop.files.pathForDroppedFile(files[0]);
-    if (filePath) await openDocumentAtPath(filePath);
+    if (filePath) {
+      const opened = await openDocumentAtPath(filePath);
+      if (opened && files.length > 1) {
+        setStatus(`一次只能打开一个文档，已打开 ${files[0].name || state.title}`);
+      }
+    }
   });
 
   desktop?.events?.onOpenPath?.((filePath) => {
     void openDocumentAtPath(filePath);
   });
+  desktop?.events?.onFolderChanged?.((folderPath) => {
+    if (
+      activeFolder?.folderPath &&
+      String(folderPath || '').toLowerCase() ===
+        activeFolder.folderPath.toLowerCase()
+    ) {
+      void refreshFolderTree();
+    }
+  });
   desktop?.events?.onMenuCommand?.((command) => {
     void runCommand(command);
   });
   desktop?.events?.onCloseRequest?.(async () => {
-    if (!state.dirty) {
+    syncActiveTabSnapshot();
+    const dirtyTabs = tabs.filter((tab) => tab.state?.dirty);
+    if (!dirtyTabs.length) {
+      desktop.system.resolveClose(true);
+      return;
+    }
+
+    if (dirtyTabs.length === 1) {
+      if (dirtyTabs[0].id !== activeTabId) {
+        activateTab(dirtyTabs[0].id);
+      }
+      const decision = await askDecision({
+        title: '退出前保存？',
+        message: '当前文档有未保存的更改。'
+      });
+      if (decision === 'cancel') {
+        desktop.system.resolveClose(false);
+        return;
+      }
+      if (decision === 'save' && !(await saveDocument())) {
+        desktop.system.resolveClose(false);
+        return;
+      }
+      if (decision === 'discard') {
+        await clearCurrentRecovery();
+      }
       desktop.system.resolveClose(true);
       return;
     }
 
     const decision = await askDecision({
       title: '退出前保存？',
-      message: '当前文档有未保存的更改。'
+      message: `当前有 ${dirtyTabs.length} 个标签页包含未保存的更改。`,
+      saveLabel: '全部保存',
+      discardLabel: '全部放弃'
     });
     if (decision === 'cancel') {
       desktop.system.resolveClose(false);
       return;
     }
-    if (decision === 'save' && !(await saveDocument())) {
-      desktop.system.resolveClose(false);
-      return;
-    }
-    if (decision === 'discard') {
-      await clearCurrentRecovery();
+    if (decision === 'save') {
+      for (const tab of dirtyTabs) {
+        activateTab(tab.id);
+        if (!(await saveDocument())) {
+          desktop.system.resolveClose(false);
+          return;
+        }
+      }
+    } else if (decision === 'discard') {
+      for (const tab of dirtyTabs) {
+        await clearRecoveryById(tab.recoveryId, '');
+      }
     }
     desktop.system.resolveClose(true);
   });
 }
 
 async function initialize() {
-  let savedTheme = 'light';
-  try {
-    savedTheme = localStorage.getItem('fucktypora-theme') === 'dark' ? 'dark' : 'light';
-  } catch {
-    savedTheme = 'light';
+  const runtimePlatform = desktop?.system?.platform || '';
+  if (runtimePlatform && elements.frame) {
+    elements.frame.dataset.platform = runtimePlatform;
   }
-  state = patchState(state, { theme: savedTheme });
-  desktop?.system?.setWindowTheme?.(savedTheme);
+  recentCommandIds = readRecentCommandIds();
+  let savedThemeMode = 'system';
+  try {
+    const rawTheme = localStorage.getItem('fucktypora-theme');
+    if (rawTheme === 'dark' || rawTheme === 'light' || rawTheme === 'system') {
+      savedThemeMode = rawTheme;
+    }
+  } catch {
+    savedThemeMode = 'system';
+  }
+  themeMode = savedThemeMode;
+  const effectiveTheme = resolveTheme(savedThemeMode);
+  state = patchState(state, { theme: effectiveTheme });
+  desktop?.system?.setWindowTheme?.(effectiveTheme);
   try {
     splitRatio = Number(localStorage.getItem('fucktypora-split-ratio')) || 52;
   } catch {
@@ -2485,9 +4508,11 @@ async function initialize() {
   }
 
   applyPreferences(readStoredPreferences());
+  editorSettings = readStoredSettings();
   syncResponsiveSidebar();
   narrowLayoutQuery.addEventListener('change', syncResponsiveSidebar);
   initializeEditor();
+  applySettings(editorSettings);
   bindEvents();
   refreshDocumentChrome();
   refreshModeChrome();
@@ -2500,6 +4525,27 @@ async function initialize() {
   const pendingOpenPath = await desktop.system.takePendingOpen();
   if (pendingOpenPath) {
     await openDocumentAtPath(pendingOpenPath);
+  } else if (editorSettings.restoreSession) {
+    let lastFolder = '';
+    let lastDoc = '';
+    try {
+      lastFolder = localStorage.getItem('fucktypora-last-folder') || '';
+      lastDoc = localStorage.getItem('fucktypora-last-document') || '';
+    } catch {
+      lastFolder = '';
+      lastDoc = '';
+    }
+    if (lastFolder) {
+      await loadFolderAtPath(lastFolder, { pinned: true });
+    }
+    if (lastDoc && desktop?.files?.openPath) {
+      try {
+        const doc = await desktop.files.openPath(lastDoc);
+        if (doc) await loadOpenedDocument(doc);
+      } catch {
+        // Ignore missing last-session file quietly.
+      }
+    }
   }
   externalTimer = window.setInterval(() => {
     void checkExternalChanges();

@@ -17,7 +17,8 @@ export const DEFAULT_STATE = Object.freeze({
   bom: false,
   mtimeMs: null,
   externalConflict: false,
-  externalAcknowledged: false
+  externalAcknowledged: false,
+  externalDeleted: false
 });
 
 export function createInitialState(overrides = {}) {
@@ -61,7 +62,10 @@ export function loadDocument(state, document) {
       : null,
     externalConflict: false,
     externalAcknowledged: false,
-    warnings: state.warnings.filter((warning) => warning.kind !== 'external')
+    externalDeleted: false,
+    warnings: state.warnings.filter(
+      (warning) => warning.kind !== 'external' && warning.kind !== 'deleted'
+    )
   });
 }
 
@@ -80,7 +84,10 @@ export function markDocumentSaved(state, document, latestContent = state.content
       : state.mtimeMs,
     externalConflict: false,
     externalAcknowledged: false,
-    warnings: state.warnings.filter((warning) => warning.kind !== 'external')
+    externalDeleted: false,
+    warnings: state.warnings.filter(
+      (warning) => warning.kind !== 'external' && warning.kind !== 'deleted'
+    )
   });
 }
 

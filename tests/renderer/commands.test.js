@@ -4,8 +4,17 @@ import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  clearInlineFormatting,
+  indentLines,
+  insertCodeBlock,
+  insertLineBelow,
   insertLink,
+  insertTable,
   jumpToLine,
+  selectCurrentLine,
+  setHeadingLevel,
+  toggleBlockquote,
+  toggleList,
   toggleTaskAtCursor,
   wrapSelection
 } from '../../src/renderer/commands.js';
@@ -141,9 +150,81 @@ describe('editor controls', () => {
 
     expect(editor.isEditing()).toBe(false);
     editor.setEditing(true);
+    expect(editor.isEditing()).toBe(true);
     expect(undo(editor.view)).toBe(true);
     expect(editor.getValue()).toBe('# 标题');
     expect(parent.querySelector('.fucktypora-mode-instant')).not.toBeNull();
+    editor.destroy();
+  });
+
+  it('supports Typora heading, quote, list, code block, table, indent and clear-format commands', () => {
+    const view = createView('普通段落');
+    view.dispatch({ selection: { anchor: 0 } });
+
+    expect(setHeadingLevel(view, 2)).toBe(true);
+    expect(view.state.doc.toString()).toBe('## 普通段落');
+
+    expect(setHeadingLevel(view, 2)).toBe(true);
+    expect(view.state.doc.toString()).toBe('普通段落');
+
+    expect(setHeadingLevel(view, 3)).toBe(true);
+    expect(setHeadingLevel(view, 0)).toBe(true);
+    expect(view.state.doc.toString()).toBe('普通段落');
+
+    expect(toggleBlockquote(view)).toBe(true);
+    expect(view.state.doc.toString()).toBe('> 普通段落');
+    expect(toggleBlockquote(view)).toBe(true);
+    expect(view.state.doc.toString()).toBe('普通段落');
+
+    expect(toggleList(view, false)).toBe(true);
+    expect(view.state.doc.toString()).toBe('- 普通段落');
+    expect(indentLines(view, false)).toBe(true);
+    expect(view.state.doc.toString()).toBe('  - 普通段落');
+    expect(indentLines(view, true)).toBe(true);
+    expect(view.state.doc.toString()).toBe('- 普通段落');
+    expect(toggleList(view, true)).toBe(true);
+    expect(view.state.doc.toString()).toBe('1. 普通段落');
+    expect(toggleList(view, true)).toBe(true);
+    expect(view.state.doc.toString()).toBe('普通段落');
+
+    view.dispatch({ selection: { anchor: 0, head: 4 } });
+    expect(wrapSelection(view, '**', '粗体')).toBe(true);
+    expect(view.state.doc.toString()).toBe('**普通段落**');
+    expect(clearInlineFormatting(view)).toBe(true);
+    expect(view.state.doc.toString()).toBe('普通段落');
+
+    expect(selectCurrentLine(view)).toBe(true);
+    expect(view.state.selection.main.from).toBe(0);
+    expect(view.state.selection.main.to).toBe(4);
+
+    expect(insertLineBelow(view)).toBe(true);
+    expect(view.state.doc.toString()).toBe('普通段落\n');
+
+    expect(insertCodeBlock(view)).toBe(true);
+    expect(view.state.doc.toString()).toContain('```\n\n```');
+
+    const tableView = createView('前缀');
+    tableView.dispatch({ selection: { anchor: 2 } });
+    expect(insertTable(tableView)).toBe(true);
+    expect(tableView.state.doc.toString()).toContain('| 列 1 | 列 2 | 列 3 |');
+  });
+
+  it('auto-wraps selected text when typing Typora delimiter pairs', () => {
+    const parent = document.createElement('div');
+    document.body.appendChild(parent);
+    const editor = createEditor({
+      parent,
+      initialValue: 'hello world'
+    });
+    editor.setEditing(true);
+    editor.view.dispatch({ selection: { anchor: 6, head: 11 } });
+
+    const inputHandlers = editor.view.state.facet(EditorView.inputHandler);
+    const wrapped = inputHandlers.some((fn) => fn(editor.view, 6, 11, '`'));
+    expect(wrapped).toBe(true);
+    expect(editor.getValue()).toBe('hello `world`');
+    expect(editor.view.state.selection.main.from).toBe(7);
+    expect(editor.view.state.selection.main.to).toBe(12);
     editor.destroy();
   });
 });

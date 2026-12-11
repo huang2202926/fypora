@@ -1,7 +1,7 @@
 import { Buffer } from 'node:buffer';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   FileService,
@@ -53,27 +53,29 @@ describe('Markdown encoding', () => {
 describe('normalizeRecentFiles', () => {
   it('deduplicates recent files, most recent first, with a 12 item limit', () => {
     const entries = Array.from({ length: 14 }, (_, index) => ({
-      path: `C:\\notes\\${index}.md`,
+      path: resolve('notes', `${index}.md`),
       name: `${index}.md`,
       openedAt: index
     }));
-    entries.push({ path: 'C:\\notes\\13.md', name: '13.md', openedAt: 99 });
+    const latestPath = resolve('notes', '13.md');
+    entries.push({ path: latestPath, name: '13.md', openedAt: 99 });
 
     const result = normalizeRecentFiles(entries);
 
     expect(result).toHaveLength(12);
-    expect(result[0].path).toBe('C:\\notes\\13.md');
+    expect(result[0].path).toBe(latestPath);
   });
 
   it('drops invalid entries and derives a missing display name', () => {
+    const draftPath = resolve('notes', 'draft.md');
     const result = normalizeRecentFiles([
       null,
       { path: '', name: 'empty', openedAt: 5 },
-      { path: 'C:\\notes\\draft.md', openedAt: 3 }
+      { path: draftPath, openedAt: 3 }
     ]);
 
     expect(result).toEqual([
-      { path: 'C:\\notes\\draft.md', name: 'draft.md', openedAt: 3 }
+      { path: draftPath, name: 'draft.md', openedAt: 3 }
     ]);
   });
 });
@@ -449,5 +451,70 @@ describe('FileService', () => {
     });
 
     expect(calls).toEqual(['open', 'write', 'sync', 'close', 'replace']);
+  });
+
+  it('lists subdirectories before Markdown files and ignores hidden/asset directories', async () => {
+    const directory = await createTemporaryDirectory();
+    await mkdir(join(directory, 'docs'));
+    await mkdir(join(directory, 'assets'));
+    await mkdir(join(directory, '.git'));
+    await writeFile(join(directory, 'note.md'), '# A', 'utf8');
+    await writeFile(join(directory, 'image.png'), Buffer.from([1, 2, 3]));
+    const service = new FileService({
+      userDataPath: join(directory, 'user-data'),
+      dialog: {
+        showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
+        showSaveDialog: async () => ({ canceled: true, filePath: undefined })
+      }
+    });
+
+    const listing = await service.listFolder(directory);
+    expect(listing.entries.map((entry) => [entry.name, entry.isDirectory])).toEqual([
+      ['docs', true],
+      ['note.md', false]
+    ]);
+  });
+
+  it('creates, renames, clears recent, lists recursively, and inlines local images in HTML', async () => {
+    const directory = await createTemporaryDirectory();
+    await mkdir(join(directory, 'sub'));
+    await mkdir(join(directory, 'assets'));
+    await writeFile(
+      join(directory, 'assets', 'pic.png'),
+      Buffer.from([0x89, 0x50, 0x4e, 0x47])
+    );
+
+    const service = new FileService({
+      userDataPath: join(directory, 'user-data'),
+      dialog: {
+        showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
+        showSaveDialog: async () => ({ canceled: true, filePath: undefined })
+      }
+    });
+
+    const created = await service.createFileInFolder(directory, 'draft');
+    expect(created.name).toBe('draft.md');
+    expect(created.path).toBe(join(directory, 'draft.md'));
+
+    await service.openPath(created.path);
+    expect(await service.readRecent()).toHaveLength(1);
+
+    const renamed = await service.renameDocument(created.path, 'final');
+    expect(renamed.name).toBe('final.md');
+    expect((await service.readRecent())[0].name).toBe('final.md');
+
+    await service.createFileInFolder(join(directory, 'sub'), 'nested.md');
+    const recursive = await service.listFolderFilesRecursive(directory);
+    expect(recursive.map((entry) => entry.name)).toEqual(['final.md', 'nested.md']);
+
+    const inlined = await service.inlineLocalImagesInHtml(
+      '<p><img src="assets/pic.png" alt="pic"><img src="https://example.com/a.png"></p>',
+      renamed.newPath
+    );
+    expect(inlined).toContain('src="data:image/png;base64,iVBORw=="');
+    expect(inlined).toContain('src="https://example.com/a.png"');
+
+    await service.clearRecent();
+    expect(await service.readRecent()).toEqual([]);
   });
 });

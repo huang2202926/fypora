@@ -6,14 +6,23 @@ import {
   ipcMain,
   Menu,
   nativeTheme,
+  screen,
   shell
 } from 'electron';
+import { unlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isSafeExternalUrl, registerIpcHandlers } from './ipc.js';
 import { extractDocumentArgument } from './open-arguments.js';
+import { buildMacMenuTemplate } from './mac-menu.js';
 import { createWindowOptions } from './window-options.js';
-import { getTitleBarOverlay } from '../shared/window-theme.js';
+import {
+  DEFAULT_WINDOW_STATE,
+  normalizeWindowState,
+  readWindowStateSync,
+  writeWindowStateSync
+} from './window-state.js';
+import { getTitleBarOverlay, normalizeWindowTheme } from '../shared/window-theme.js';
 
 const currentDirectory = dirname(fileURLToPath(import.meta.url));
 
@@ -21,6 +30,53 @@ let mainWindow = null;
 let documentDirty = false;
 let closeApproved = false;
 let pendingOpenPath = extractDocumentArgument(process.argv);
+let windowStatePath = '';
+let persistedWindowState = { ...DEFAULT_WINDOW_STATE };
+let windowStateSaveTimer = null;
+
+function captureWindowBounds(win) {
+  if (!win || win.isDestroyed()) {
+    return persistedWindowState;
+  }
+  const maximized = win.isMaximized();
+  const next = {
+    ...persistedWindowState,
+    maximized
+  };
+  if (!win.isMinimized()) {
+    const bounds =
+      maximized && typeof win.getNormalBounds === 'function'
+        ? win.getNormalBounds()
+        : win.getBounds();
+    next.width = bounds.width;
+    next.height = bounds.height;
+    next.x = bounds.x;
+    next.y = bounds.y;
+  }
+  persistedWindowState = normalizeWindowState(next);
+  return persistedWindowState;
+}
+
+function flushWindowStateSave(win) {
+  if (windowStateSaveTimer) {
+    clearTimeout(windowStateSaveTimer);
+    windowStateSaveTimer = null;
+  }
+  if (win) {
+    captureWindowBounds(win);
+  }
+  writeWindowStateSync(windowStatePath, persistedWindowState);
+}
+
+function scheduleWindowStateSave(win) {
+  if (windowStateSaveTimer) {
+    clearTimeout(windowStateSaveTimer);
+  }
+  windowStateSaveTimer = setTimeout(() => {
+    windowStateSaveTimer = null;
+    flushWindowStateSave(win);
+  }, 250);
+}
 
 function focusMainWindow() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
@@ -33,6 +89,20 @@ function takePendingOpenPath() {
   const filePath = pendingOpenPath;
   pendingOpenPath = null;
   return filePath;
+}
+
+function openExternalDocumentPath(filePath) {
+  const resolvedPath = extractDocumentArgument(['', filePath]);
+  if (!resolvedPath) return;
+  pendingOpenPath = resolvedPath;
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    focusMainWindow();
+    mainWindow.webContents.send('file:open-from-shell', resolvedPath);
+    return;
+  }
+  if (app.isReady() && BrowserWindow.getAllWindows().length === 0) {
+    createWindow();
+  }
 }
 
 function openFromSecondInstance(argv) {
@@ -50,12 +120,60 @@ function sendCommand(command) {
 const ZOOM_STEP = 0.5;
 const ZOOM_LIMIT = 3;
 
+async function exportPdfDocument({ html, defaultPath = '未命名.pdf' }) {
+  const options = {
+    title: '导出 PDF',
+    defaultPath,
+    filters: [{ name: 'PDF', extensions: ['pdf'] }]
+  };
+  const owner = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
+  const result = owner
+    ? await dialog.showSaveDialog(owner, options)
+    : await dialog.showSaveDialog(options);
+  if (result.canceled || !result.filePath) {
+    return null;
+  }
+
+  const targetPath = /\.pdf$/iu.test(result.filePath)
+    ? result.filePath
+    : `${result.filePath}.pdf`;
+
+  const tempHtmlPath = join(
+    app.getPath('temp'),
+    `fucktypora-pdf-${process.pid}-${Date.now()}.html`
+  );
+  let pdfWindow = null;
+
+  try {
+    await writeFile(tempHtmlPath, html, 'utf8');
+    pdfWindow = new BrowserWindow({
+      show: false,
+      webPreferences: {
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false
+      }
+    });
+    await pdfWindow.loadFile(tempHtmlPath);
+    const pdfBuffer = await pdfWindow.webContents.printToPDF({
+      printBackground: true
+    });
+    await writeFile(targetPath, pdfBuffer);
+    return targetPath;
+  } finally {
+    if (pdfWindow && !pdfWindow.isDestroyed()) {
+      pdfWindow.destroy();
+    }
+    await unlink(tempHtmlPath).catch(() => {});
+  }
+}
+
 function showAboutDialog() {
   const options = {
     type: 'info',
     title: '关于 FuckTypora',
     message: 'FuckTypora',
-    detail: '一个本地优先的 Windows Markdown 编辑器。'
+    detail: '无敌！by Charles Huang'
   };
   if (mainWindow && !mainWindow.isDestroyed()) {
     void dialog.showMessageBox(mainWindow, options);
@@ -302,11 +420,33 @@ function createWindow() {
 
   const window = new BrowserWindow(
     createWindowOptions({
-      preloadPath: join(currentDirectory, '../preload/index.js')
+      preloadPath: join(currentDirectory, '../preload/index.js'),
+      theme: persistedWindowState.theme,
+      bounds: persistedWindowState,
+      show: false
     })
   );
 
+  window.once('ready-to-show', () => {
+    if (window.isDestroyed()) return;
+    if (persistedWindowState.maximized) {
+      window.maximize();
+    }
+    window.show();
+  });
+
+  const handleWindowStateChange = () => {
+    captureWindowBounds(window);
+    scheduleWindowStateSave(window);
+  };
+  window.on('resize', handleWindowStateChange);
+  window.on('move', handleWindowStateChange);
+  window.on('maximize', handleWindowStateChange);
+  window.on('unmaximize', handleWindowStateChange);
+
   window.on('close', (event) => {
+    captureWindowBounds(window);
+    flushWindowStateSave(window);
     if (!documentDirty || closeApproved) {
       return;
     }
@@ -354,9 +494,32 @@ if (!hasSingleInstanceLock) {
     openFromSecondInstance(argv);
   });
 
+  app.on('open-file', (event, filePath) => {
+    event.preventDefault();
+    openExternalDocumentPath(filePath);
+  });
+
   app.whenReady().then(() => {
-    // No menu bar: the header inside the page is the only chrome.
-    Menu.setApplicationMenu(null);
+    if (process.platform === 'darwin') {
+      Menu.setApplicationMenu(
+        Menu.buildFromTemplate(
+          buildMacMenuTemplate({
+            appName: app.name || 'FuckTypora',
+            onAbout: showAboutDialog
+          })
+        )
+      );
+    } else {
+      // No menu bar on Windows: the header inside the page is the only chrome.
+      Menu.setApplicationMenu(null);
+    }
+
+    windowStatePath = join(app.getPath('userData'), 'window-state.json');
+    persistedWindowState = readWindowStateSync(
+      windowStatePath,
+      screen.getAllDisplays()
+    );
+    nativeTheme.themeSource = persistedWindowState.theme;
 
     registerIpcHandlers({
       ipcMain,
@@ -371,11 +534,22 @@ if (!hasSingleInstanceLock) {
         documentDirty = dirty;
       },
       setWindowTheme: (theme) => {
+        const normalized = normalizeWindowTheme(theme);
+        persistedWindowState = normalizeWindowState({
+          ...persistedWindowState,
+          theme: normalized
+        });
+        flushWindowStateSave(mainWindow);
         if (!mainWindow || mainWindow.isDestroyed()) return;
-        nativeTheme.themeSource = theme === 'dark' ? 'dark' : 'light';
-        const overlay = getTitleBarOverlay(theme);
+        nativeTheme.themeSource = normalized;
+        const overlay = getTitleBarOverlay(normalized);
         mainWindow.setBackgroundColor(overlay.color);
-        mainWindow.setTitleBarOverlay(overlay);
+        if (
+          process.platform !== 'darwin' &&
+          typeof mainWindow.setTitleBarOverlay === 'function'
+        ) {
+          mainWindow.setTitleBarOverlay(overlay);
+        }
       },
       approveClose: (allow) => {
         if (!allow) {
@@ -383,6 +557,14 @@ if (!hasSingleInstanceLock) {
         }
         closeApproved = true;
         mainWindow?.close();
+      },
+      exportPdf: exportPdfDocument,
+      setSpellCheck: (enabled) => {
+        if (!mainWindow || mainWindow.isDestroyed()) return;
+        mainWindow.webContents.session.setSpellCheckerEnabled(Boolean(enabled));
+        if (enabled) {
+          mainWindow.webContents.session.setSpellCheckerLanguages(['en-US']);
+        }
       }
     });
 

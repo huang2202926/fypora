@@ -256,4 +256,26 @@ describe('renderMarkdown', () => {
     expect(host.querySelector('thead th:nth-child(2)').dataset.align).toBe('center');
     expect(host.querySelector('tbody td:nth-child(3)').dataset.align).toBe('right');
   });
+
+  it('renders mermaid code fences as .mermaid-block placeholders with line anchors and escaped source', () => {
+    const md = [
+      '# 流程',
+      '',
+      '```mermaid',
+      'flowchart TD',
+      '    A["开始<script>"] --> B["结束"]',
+      '```'
+    ].join('\n');
+
+    const host = document.createElement('div');
+    host.innerHTML = renderMarkdown(md, { lineAnchors: true });
+
+    const block = host.querySelector('.mermaid-block');
+    expect(block).not.toBeNull();
+    expect(block.dataset.line).toBe('3');
+    expect(block.querySelector('.mermaid-source code')?.textContent?.trim()).toBe(
+      'flowchart TD\n    A["开始<script>"] --> B["结束"]'
+    );
+    expect(host.querySelector('script')).toBeNull();
+  });
 });

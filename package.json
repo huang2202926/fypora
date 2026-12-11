@@ -12,7 +12,9 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "build": "electron-vite build",
-    "dist:win": "npm run build && electron-builder --win"
+    "dist:win": "npm run build && electron-builder --win",
+    "dist:mac:pkg": "npm run build && electron-builder --mac pkg --arm64",
+    "dist:mac": "npm run dist:mac:pkg"
   },
   "dependencies": {
     "@codemirror/commands": "^6.8.1",
@@ -25,7 +27,8 @@
     "@lezer/highlight": "^1.2.5",
     "dompurify": "^3.2.6",
     "highlight.js": "^11.11.1",
-    "markdown-it": "^14.1.0"
+    "markdown-it": "^14.1.0",
+    "mermaid": "^12.4.1"
   },
   "devDependencies": {
     "electron": "^35.1.2",
@@ -79,6 +82,26 @@
     },
     "portable": {
       "artifactName": "FuckTypora-${version}-${arch}.${ext}"
+    },
+    "mac": {
+      "category": "public.app-category.productivity",
+      "icon": "build/icon.png",
+      "target": [
+        {
+          "target": "pkg",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ]
+    },
+    "pkg": {
+      "artifactName": "FuckTypora-${version}-${arch}.${ext}",
+      "installLocation": "/Applications",
+      "isRelocatable": false,
+      "allowAnywhere": false,
+      "allowCurrentUserHome": false,
+      "allowRootDirectory": true
     }
   },
   "allowScripts": {

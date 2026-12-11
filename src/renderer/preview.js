@@ -17,7 +17,7 @@ function escapeHtml(value) {
 
 // GitHub-style heading slug: lowercase, whitespace to hyphens, drop
 // punctuation/symbols while keeping letters (including CJK), marks and digits.
-function slugifyHeading(text) {
+export function slugifyHeading(text) {
   return String(text)
     .trim()
     .toLowerCase()
@@ -179,6 +179,19 @@ const defaultFenceRenderer =
 // opens a <pre>, skipping renderAttrs() and dropping token attributes such as
 // the line anchor. Re-attach the attributes that did not make it into the tag.
 markdown.renderer.rules.fence = (tokens, index, options, env, renderer) => {
+  const token = tokens[index];
+  const language =
+    String(token.info ?? '')
+      .trim()
+      .split(/\s+/u)[0]
+      ?.toLowerCase() || '';
+
+  if (language === 'mermaid') {
+    const attrs = renderer.renderAttrs({ attrs: token.attrs ?? [] });
+    const source = String(token.content ?? '');
+    return `<div class="mermaid-block"${attrs}><pre class="mermaid-source"><code>${escapeHtml(source)}</code></pre></div>\n`;
+  }
+
   const html = defaultFenceRenderer(tokens, index, options, env, renderer);
   const openTag = /^<pre\b[^>]*>/u.exec(html);
   if (!openTag) {

@@ -6,6 +6,7 @@ import {
   WidgetType,
   keymap
 } from '@codemirror/view';
+import { renderMermaidSvg } from './mermaid-renderer.js';
 
 export const INSTANT_PREVIEW_MAX_LINES = 5000;
 export const INSTANT_PREVIEW_MAX_CHARS = 250_000;
@@ -77,6 +78,7 @@ function isTableDelimiter(text) {
 function findMarkdownBlocks(doc) {
   const blocks = [];
   const images = [];
+  const mermaidBlocks = [];
   const fenceLines = new Set();
   const codeLines = new Set();
   let fence = null;
@@ -90,11 +92,40 @@ function findMarkdownBlocks(doc) {
       const marker = fenceMatch[1];
       fenceLines.add(lineNumber);
       if (fence === null) {
-        fence = { character: marker[0], length: marker.length };
+        const language =
+          line.text
+            .slice(fenceMatch[0].length)
+            .trim()
+            .split(/\s+/u)[0]
+            ?.toLowerCase() || '';
+        fence = {
+          character: marker[0],
+          length: marker.length,
+          language,
+          fromLine: lineNumber,
+          from: line.from
+        };
       } else if (
         marker[0] === fence.character &&
         marker.length >= fence.length
       ) {
+        if (fence.language === 'mermaid') {
+          const sourceStart =
+            fence.fromLine + 1 <= lineNumber - 1
+              ? doc.line(fence.fromLine + 1).from
+              : line.from;
+          const sourceEnd =
+            fence.fromLine + 1 <= lineNumber - 1
+              ? doc.line(lineNumber - 1).to
+              : sourceStart;
+          mermaidBlocks.push({
+            from: fence.from,
+            to: line.to,
+            fromLine: fence.fromLine,
+            toLine: lineNumber,
+            source: doc.sliceString(sourceStart, sourceEnd)
+          });
+        }
         fence = null;
       }
       lineNumber += 1;
@@ -149,7 +180,7 @@ function findMarkdownBlocks(doc) {
     lineNumber += 1;
   }
 
-  return { tables: blocks, fenceLines, codeLines, images };
+  return { tables: blocks, fenceLines, codeLines, images, mermaidBlocks };
 }
 
 function tableLineMap(blocks) {
@@ -335,7 +366,16 @@ function addInlineDecorations(decorations, line, selected) {
     const end = destinationEnd + 1;
 
     addSyntax(decorations, start, textStart, selected);
-    addMark(decorations, textStart, textEnd, linkDecoration);
+    const linkMark = match[1]
+      ? linkDecoration
+      : Decoration.mark({
+          class: 'cm-md-link',
+          attributes: {
+            'data-link-href': match[3],
+            title: '按住 Ctrl 点击打开链接'
+          }
+        });
+    addMark(decorations, textStart, textEnd, linkMark);
     addSyntax(decorations, textEnd, destinationStart, selected);
     addSyntax(decorations, destinationStart, destinationEnd, selected);
     addSyntax(decorations, destinationEnd, end, selected);
@@ -420,6 +460,7 @@ class MarkdownImageWidget extends WidgetType {
   toDOM() {
     const figure = document.createElement('figure');
     figure.className = 'cm-md-image';
+    figure.dataset.imageSource = this.source;
 
     const image = document.createElement('img');
     image.alt = this.alt;
@@ -750,6 +791,195 @@ function instantImageDecorations(getMode, resolveImageSource) {
   });
 }
 
+class MermaidDiagramWidget extends WidgetType {
+  constructor({ source, theme, from, to, renderMermaid }) {
+    super();
+    this.source = source;
+    this.theme = theme;
+    this.from = from;
+    this.to = to;
+    this.renderMermaid = renderMermaid;
+  }
+
+  eq(other) {
+    return (
+      other instanceof MermaidDiagramWidget &&
+      other.source === this.source &&
+      other.theme === this.theme &&
+      other.from === this.from &&
+      other.to === this.to
+    );
+  }
+
+  toDOM(view) {
+    const container = document.createElement('div');
+    container.className = 'cm-md-mermaid';
+    container.dataset.mermaidFrom = String(this.from);
+    container.setAttribute('role', 'button');
+    container.tabIndex = 0;
+    container.setAttribute('aria-label', 'Mermaid 流程图（点击编辑源码）');
+
+    const hint = document.createElement('span');
+    hint.className = 'cm-md-mermaid-hint';
+    hint.textContent = '双击编辑源码';
+
+    const body = document.createElement('div');
+    body.className = 'cm-md-mermaid-body';
+    const loading = document.createElement('p');
+    loading.className = 'cm-md-mermaid-loading';
+    loading.textContent = '正在渲染流程图…';
+    body.append(loading);
+
+    container.append(hint, body);
+
+    const enterEditMode = (event) => {
+      if (view.state.readOnly) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const targetPos = Math.min(this.from + 3, view.state.doc.length);
+      view.dispatch({
+        selection: { anchor: targetPos },
+        scrollIntoView: true
+      });
+      view.focus();
+    };
+
+    container.addEventListener('mousedown', enterEditMode);
+    container.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        enterEditMode(event);
+      }
+    });
+
+    const renderer =
+      typeof this.renderMermaid === 'function'
+        ? this.renderMermaid
+        : renderMermaidSvg;
+
+    Promise.resolve(renderer(this.source, { theme: this.theme }))
+      .then((result) => {
+        if (result?.ok && result.svg) {
+          container.classList.add('is-rendered');
+          body.innerHTML = result.svg;
+          return;
+        }
+        container.classList.add('is-error');
+        body.replaceChildren();
+        const note = document.createElement('p');
+        note.className = 'mermaid-error-note';
+        note.textContent = `流程图渲染失败：${result?.error || '语法错误'}`;
+        const pre = document.createElement('pre');
+        const code = document.createElement('code');
+        code.textContent = this.source;
+        pre.append(code);
+        body.append(note, pre);
+      })
+      .catch((error) => {
+        container.classList.add('is-error');
+        body.replaceChildren();
+        const note = document.createElement('p');
+        note.className = 'mermaid-error-note';
+        note.textContent = `流程图渲染失败：${String(error?.message || error)}`;
+        const pre = document.createElement('pre');
+        const code = document.createElement('code');
+        code.textContent = this.source;
+        pre.append(code);
+        body.append(note, pre);
+      });
+
+    return container;
+  }
+
+  ignoreEvent(event) {
+    if (event.type === 'dblclick') return false;
+    return (
+      event.type === 'mousedown' ||
+      event.type === 'click' ||
+      event.type === 'keydown'
+    );
+  }
+}
+
+function buildMermaidDecorations(state, mode, theme, renderMermaid) {
+  if (
+    !shouldEnableInstantPreview({
+      lineCount: state.doc.lines,
+      length: state.doc.length,
+      mode
+    })
+  ) {
+    return Decoration.none;
+  }
+
+  const decorations = [];
+  for (const block of instantBlockScan(state).mermaidBlocks) {
+    if (!state.readOnly && offsetInSelectionRanges(state, block.from, block.to)) {
+      continue;
+    }
+    decorations.push(
+      Decoration.replace({
+        block: true,
+        widget: new MermaidDiagramWidget({
+          source: block.source,
+          theme,
+          from: block.from,
+          to: block.to,
+          renderMermaid
+        })
+      }).range(block.from, block.to)
+    );
+  }
+  return Decoration.set(decorations);
+}
+
+function instantMermaidDecorations(getMode, getTheme, renderMermaid) {
+  return StateField.define({
+    create(state) {
+      return buildMermaidDecorations(state, getMode(), getTheme(), renderMermaid);
+    },
+    update(decorations, transaction) {
+      if (
+        transaction.docChanged ||
+        transaction.selection !== undefined ||
+        transaction.reconfigured
+      ) {
+        return buildMermaidDecorations(
+          transaction.state,
+          getMode(),
+          getTheme(),
+          renderMermaid
+        );
+      }
+      return decorations.map(transaction.changes);
+    },
+    provide: (field) => EditorView.decorations.from(field)
+  });
+}
+
+function exitMermaidEditing(view, mode) {
+  if (mode !== 'instant' || view.state.readOnly) return false;
+  const selection = view.state.selection.main;
+  const block = instantBlockScan(view.state).mermaidBlocks.find(
+    (entry) => selection.from <= entry.to && selection.to >= entry.from
+  );
+  if (!block) return false;
+
+  const targetLine =
+    block.toLine < view.state.doc.lines
+      ? view.state.doc.line(block.toLine + 1)
+      : block.fromLine > 1
+        ? view.state.doc.line(block.fromLine - 1)
+        : null;
+
+  if (!targetLine) return false;
+  view.dispatch({
+    selection: { anchor: targetLine.from },
+    scrollIntoView: true
+  });
+  view.focus();
+  return true;
+}
+
 function buildBlockDecorations(state, mode) {
   if (
     !shouldEnableInstantPreview({
@@ -806,7 +1036,9 @@ function exitTableEditing(view, mode) {
 
 export function createInstantPreview({
   getMode = () => 'instant',
-  resolveImageSource = null
+  getTheme = () => 'light',
+  resolveImageSource = null,
+  renderMermaid = renderMermaidSvg
 } = {}) {
   return [
     keymap.of([
@@ -820,7 +1052,10 @@ export function createInstantPreview({
           });
           // Without the row decorations there is no table to leave, so Escape
           // must fall through to the app-level handler.
-          return enabled ? exitTableEditing(view, getMode()) : false;
+          return enabled
+            ? exitTableEditing(view, getMode()) ||
+                exitMermaidEditing(view, getMode())
+            : false;
         }
       }
     ]),
@@ -851,25 +1086,31 @@ export function createInstantPreview({
     ),
     tableBlocksField,
     instantBlockDecorations(getMode),
-    instantImageDecorations(getMode, resolveImageSource)
+    instantImageDecorations(getMode, resolveImageSource),
+    instantMermaidDecorations(getMode, getTheme, renderMermaid)
   ];
 }
 
 export const instantPreviewTheme = EditorView.baseTheme({
-  '.cm-md-mark': { color: 'var(--fucktypora-editor-marker, #9a8d80)' },
+  '.cm-md-mark': { color: 'var(--fucktypora-editor-marker, #636c76)' },
   '.cm-md-strong': { fontWeight: '700' },
   '.cm-md-emphasis': { fontStyle: 'italic' },
   '.cm-md-strike': { textDecoration: 'line-through' },
   '.cm-md-inline-code': {
-    fontFamily: 'Consolas, "SFMono-Regular", monospace',
-    background: 'var(--fucktypora-inline-code-bg, rgba(120, 100, 80, 0.10))',
-    borderRadius: '3px'
+    fontFamily: '"Cascadia Mono", Consolas, "SFMono-Regular", monospace',
+    fontSize: '0.88em',
+    background: 'var(--fucktypora-inline-code-bg, rgba(175, 184, 193, 0.22))',
+    borderRadius: '4px'
   },
-  '.cm-md-link': { color: 'var(--fucktypora-link, #9a5a19)', textDecoration: 'underline' },
-  '.cm-md-blockquote': { borderLeft: '3px solid var(--fucktypora-accent, #c88a3d)' },
+  '.cm-md-link': { color: 'var(--fucktypora-link, #1d4ed8)', textDecoration: 'underline' },
+  '.cm-md-blockquote': {
+    borderLeft: '4px solid var(--border-strong, #d1d5db)',
+    backgroundColor: 'var(--hover, rgba(15, 23, 42, 0.035))'
+  },
   '.cm-md-code-line': {
-    fontFamily: 'Consolas, "SFMono-Regular", monospace',
-    background: 'var(--fucktypora-code-bg, rgba(51, 43, 35, 0.055))'
+    fontFamily: '"Cascadia Mono", Consolas, "SFMono-Regular", monospace',
+    fontSize: '0.9em',
+    background: 'var(--fucktypora-code-bg, #f6f8fa)'
   },
   '.cm-line.cm-md-table-line': {
     display: 'flex',
@@ -877,45 +1118,45 @@ export const instantPreviewTheme = EditorView.baseTheme({
     width: '100%',
     margin: '0',
     padding: '0',
-    borderLeft: '1px solid var(--fucktypora-border, #ddd3c6)',
-    fontSize: '0.94em',
-    lineHeight: '1.55',
+    borderLeft: '1px solid var(--fucktypora-border, #e5e7eb)',
+    fontSize: '0.92em',
+    lineHeight: '1.6',
     boxSizing: 'border-box'
   },
   '.cm-line.cm-md-table-header-row': {
-    borderTop: '1px solid var(--fucktypora-border, #ddd3c6)'
+    borderTop: '1px solid var(--fucktypora-border, #e5e7eb)'
   },
   '.cm-line.cm-md-table-body-row': {
-    borderBottom: '1px solid var(--fucktypora-border, #ddd3c6)'
+    borderBottom: '1px solid var(--fucktypora-border, #e5e7eb)'
   },
   '.cm-line.cm-md-table-striped-row': {
-    background: 'var(--fucktypora-table-row, rgba(120, 100, 80, 0.025))'
+    background: 'var(--fucktypora-table-row, #f9fafb)'
   },
   '.cm-md-table-line .cm-md-table-cell': {
     flex: '1 1 0',
     minWidth: '0',
     boxSizing: 'border-box',
-    padding: '8px 12px',
-    borderRight: '1px solid var(--fucktypora-border, #ddd3c6)',
+    padding: '8px 14px',
+    borderRight: '1px solid var(--fucktypora-border, #e5e7eb)',
     overflowWrap: 'anywhere',
     whiteSpace: 'pre-wrap'
   },
   '.cm-md-table-line .cm-md-table-header-cell': {
-    background: 'var(--fucktypora-table-head, rgba(120, 100, 80, 0.07))',
-    fontWeight: '650'
+    background: 'var(--fucktypora-table-head, #f3f4f6)',
+    fontWeight: '600'
   },
   '.cm-line.cm-md-table-source-row': {
     padding: '2px 2px',
-    background: 'var(--fucktypora-table-edit-bg, rgba(196, 139, 72, 0.075))',
-    boxShadow: 'inset 0 0 0 1px var(--fucktypora-border, #ddd3c6)',
+    background: 'var(--fucktypora-table-edit-bg, rgba(37, 99, 235, 0.06))',
+    boxShadow: 'inset 0 0 0 1px var(--fucktypora-border, #e5e7eb)',
     boxSizing: 'border-box'
   },
   '.cm-md-table-separator': {
     width: '100%',
     height: '1px',
-    borderLeft: '1px solid var(--fucktypora-border, #ddd3c6)',
-    borderRight: '1px solid var(--fucktypora-border, #ddd3c6)',
-    background: 'var(--fucktypora-border, #ddd3c6)',
+    borderLeft: '1px solid var(--fucktypora-border, #e5e7eb)',
+    borderRight: '1px solid var(--fucktypora-border, #e5e7eb)',
+    background: 'var(--fucktypora-border, #e5e7eb)',
     boxSizing: 'border-box'
   }
 });

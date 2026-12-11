@@ -26,7 +26,11 @@ async function createHarness(overrides = {}) {
     showOpenDialog: vi.fn(async () => ({ canceled: true, filePaths: [] })),
     showSaveDialog: vi.fn(async () => ({ canceled: true, filePath: undefined }))
   };
-  const shell = { openExternal: vi.fn(async () => {}) };
+  const shell = {
+    openExternal: vi.fn(async () => {}),
+    trashItem: vi.fn(async () => {}),
+    showItemInFolder: vi.fn()
+  };
   const clipboard = {
     readImage: vi.fn(() => ({
       isEmpty: () => true,
@@ -45,6 +49,8 @@ async function createHarness(overrides = {}) {
     setDocumentDirty: vi.fn(),
     setWindowTheme: vi.fn(),
     approveClose: vi.fn(),
+    exportPdf: vi.fn(async () => null),
+    setSpellCheck: vi.fn(),
     ...overrides
   });
   const event = { sender: window.webContents };
@@ -175,5 +181,54 @@ describe('IPC handlers', () => {
     harness.api.dispose();
     expect(harness.handles.size).toBe(0);
     expect(harness.listeners.size).toBe(0);
+  });
+
+  it('handles folder actions, recent clearing, PDF export, and spellcheck', async () => {
+    const exportPdf = vi.fn(async ({ defaultPath }) =>
+      join(harnessDirectoryFallback(), defaultPath)
+    );
+    const setSpellCheck = vi.fn();
+    const harness = await createHarness({ exportPdf, setSpellCheck });
+    function harnessDirectoryFallback() {
+      return harness.directory;
+    }
+
+    const created = await harness.invoke(
+      'file:create-in-folder',
+      harness.directory,
+      'hello'
+    );
+    expect(created.name).toBe('hello.md');
+
+    const renamed = await harness.invoke(
+      'file:rename',
+      created.path,
+      'world.md'
+    );
+    expect(renamed.name).toBe('world.md');
+
+    await harness.invoke('file:reveal', renamed.newPath);
+    expect(harness.shell.showItemInFolder).toHaveBeenCalledWith(renamed.newPath);
+
+    await harness.invoke('file:trash', renamed.newPath);
+    expect(harness.shell.trashItem).toHaveBeenCalledWith(renamed.newPath);
+
+    await harness.invoke('file:clear-recent');
+    expect(await harness.invoke('file:recent')).toEqual([]);
+
+    const pdfPath = await harness.invoke('file:export-pdf', {
+      html: '<p>hi</p>',
+      defaultPath: 'doc.pdf'
+    });
+    expect(exportPdf).toHaveBeenCalledWith({
+      html: '<p>hi</p>',
+      defaultPath: 'doc.pdf'
+    });
+    expect(pdfPath).toBe(join(harness.directory, 'doc.pdf'));
+
+    await harness.invoke('system:set-spellcheck', true);
+    expect(setSpellCheck).toHaveBeenCalledWith(true);
+
+    harness.api.dispose();
   });
 });

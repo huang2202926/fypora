@@ -13,14 +13,14 @@ describe('window theme', () => {
 
   it('returns matching native title bar colors for both themes', () => {
     expect(getTitleBarOverlay('light')).toEqual({
-      color: '#fdfcf9',
-      symbolColor: '#443f39',
-      height: 58
+      color: '#ffffff',
+      symbolColor: '#24292f',
+      height: 44
     });
     expect(getTitleBarOverlay('dark')).toEqual({
-      color: '#171512',
-      symbolColor: '#f4eee3',
-      height: 58
+      color: '#1e1e1e',
+      symbolColor: '#e5e7eb',
+      height: 44
     });
   });
 

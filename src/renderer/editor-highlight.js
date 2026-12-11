@@ -49,9 +49,14 @@ export const editorHighlightRules = Object.freeze([
   },
   {
     label: 'comment',
-    tag: [tags.comment, tags.quote],
+    tag: tags.comment,
     color: 'var(--muted)',
     fontStyle: 'italic'
+  },
+  {
+    label: 'quote',
+    tag: tags.quote,
+    color: 'var(--blockquote)'
   },
   {
     label: 'code-keyword',
