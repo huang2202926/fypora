@@ -2,7 +2,7 @@
  * Builds the native macOS application menu so standard Edit/Window/Quit
  * accelerators work while leaving document shortcuts to the renderer.
  */
-export function buildMacMenuTemplate({ appName = 'FuckTypora', onAbout } = {}) {
+export function buildMacMenuTemplate({ appName = 'fypora', onAbout } = {}) {
   return [
     {
       label: appName,

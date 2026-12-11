@@ -1092,17 +1092,17 @@ export function createInstantPreview({
 }
 
 export const instantPreviewTheme = EditorView.baseTheme({
-  '.cm-md-mark': { color: 'var(--fucktypora-editor-marker, #636c76)' },
+  '.cm-md-mark': { color: 'var(--fypora-editor-marker, #636c76)' },
   '.cm-md-strong': { fontWeight: '700' },
   '.cm-md-emphasis': { fontStyle: 'italic' },
   '.cm-md-strike': { textDecoration: 'line-through' },
   '.cm-md-inline-code': {
     fontFamily: '"Cascadia Mono", Consolas, "SFMono-Regular", monospace',
     fontSize: '0.88em',
-    background: 'var(--fucktypora-inline-code-bg, rgba(175, 184, 193, 0.22))',
+    background: 'var(--fypora-inline-code-bg, rgba(175, 184, 193, 0.22))',
     borderRadius: '4px'
   },
-  '.cm-md-link': { color: 'var(--fucktypora-link, #1d4ed8)', textDecoration: 'underline' },
+  '.cm-md-link': { color: 'var(--fypora-link, #1d4ed8)', textDecoration: 'underline' },
   '.cm-md-blockquote': {
     borderLeft: '4px solid var(--border-strong, #d1d5db)',
     backgroundColor: 'var(--hover, rgba(15, 23, 42, 0.035))'
@@ -1110,7 +1110,7 @@ export const instantPreviewTheme = EditorView.baseTheme({
   '.cm-md-code-line': {
     fontFamily: '"Cascadia Mono", Consolas, "SFMono-Regular", monospace',
     fontSize: '0.9em',
-    background: 'var(--fucktypora-code-bg, #f6f8fa)'
+    background: 'var(--fypora-code-bg, #f6f8fa)'
   },
   '.cm-line.cm-md-table-line': {
     display: 'flex',
@@ -1118,45 +1118,45 @@ export const instantPreviewTheme = EditorView.baseTheme({
     width: '100%',
     margin: '0',
     padding: '0',
-    borderLeft: '1px solid var(--fucktypora-border, #e5e7eb)',
+    borderLeft: '1px solid var(--fypora-border, #e5e7eb)',
     fontSize: '0.92em',
     lineHeight: '1.6',
     boxSizing: 'border-box'
   },
   '.cm-line.cm-md-table-header-row': {
-    borderTop: '1px solid var(--fucktypora-border, #e5e7eb)'
+    borderTop: '1px solid var(--fypora-border, #e5e7eb)'
   },
   '.cm-line.cm-md-table-body-row': {
-    borderBottom: '1px solid var(--fucktypora-border, #e5e7eb)'
+    borderBottom: '1px solid var(--fypora-border, #e5e7eb)'
   },
   '.cm-line.cm-md-table-striped-row': {
-    background: 'var(--fucktypora-table-row, #f9fafb)'
+    background: 'var(--fypora-table-row, #f9fafb)'
   },
   '.cm-md-table-line .cm-md-table-cell': {
     flex: '1 1 0',
     minWidth: '0',
     boxSizing: 'border-box',
     padding: '8px 14px',
-    borderRight: '1px solid var(--fucktypora-border, #e5e7eb)',
+    borderRight: '1px solid var(--fypora-border, #e5e7eb)',
     overflowWrap: 'anywhere',
     whiteSpace: 'pre-wrap'
   },
   '.cm-md-table-line .cm-md-table-header-cell': {
-    background: 'var(--fucktypora-table-head, #f3f4f6)',
+    background: 'var(--fypora-table-head, #f3f4f6)',
     fontWeight: '600'
   },
   '.cm-line.cm-md-table-source-row': {
     padding: '2px 2px',
-    background: 'var(--fucktypora-table-edit-bg, rgba(37, 99, 235, 0.06))',
-    boxShadow: 'inset 0 0 0 1px var(--fucktypora-border, #e5e7eb)',
+    background: 'var(--fypora-table-edit-bg, rgba(37, 99, 235, 0.06))',
+    boxShadow: 'inset 0 0 0 1px var(--fypora-border, #e5e7eb)',
     boxSizing: 'border-box'
   },
   '.cm-md-table-separator': {
     width: '100%',
     height: '1px',
-    borderLeft: '1px solid var(--fucktypora-border, #e5e7eb)',
-    borderRight: '1px solid var(--fucktypora-border, #e5e7eb)',
-    background: 'var(--fucktypora-border, #e5e7eb)',
+    borderLeft: '1px solid var(--fypora-border, #e5e7eb)',
+    borderRight: '1px solid var(--fypora-border, #e5e7eb)',
+    background: 'var(--fypora-border, #e5e7eb)',
     boxSizing: 'border-box'
   }
 });

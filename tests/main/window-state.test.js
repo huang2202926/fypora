@@ -22,7 +22,7 @@ afterEach(async () => {
 });
 
 async function makeTempDir() {
-  const dir = await mkdtemp(join(tmpdir(), 'fucktypora-winstate-'));
+  const dir = await mkdtemp(join(tmpdir(), 'fypora-winstate-'));
   temporaryDirectories.push(dir);
   return dir;
 }

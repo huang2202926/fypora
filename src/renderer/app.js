@@ -16,6 +16,7 @@ import {
   wrapSelection
 } from './commands.js';
 import { attemptDocumentOpen } from './document-open.js';
+import { attachAutoHideScrollbars } from './auto-hide-scrollbars.js';
 import {
   formatOpenError,
   formatSaveError,
@@ -36,7 +37,7 @@ import {
   hasDirtyTabs,
   isDisposableUntitledTab
 } from './tab-store.js';
-import brandMarkUrl from './assets/fucktypora-mark.png';
+import brandMarkUrl from './assets/fypora-mark.png';
 import {
   addWarning,
   countCharacters,
@@ -101,7 +102,7 @@ root.innerHTML = `
       <div class="header-leading">
         ${iconButton('toggle-sidebar', 'panel', '显示或隐藏侧栏', 'aria-controls="sidebar" aria-expanded="true"')}
         <div class="brand-mark" aria-hidden="true"><img src="${brandMarkUrl}" alt="" /></div>
-        <span class="brand-name" id="app-name">FuckTypora</span>
+        <span class="brand-name" id="app-name">fypora</span>
         <div class="document-heading">
           <span id="document-title">未命名</span>
           <span class="dirty-indicator" id="dirty-indicator" title="有未保存的更改" aria-label="有未保存的更改" hidden>•</span>
@@ -428,7 +429,7 @@ const elements = {
   contextMenu: document.querySelector('#editor-context-menu')
 };
 
-const desktop = window.fucktypora;
+const desktop = window.fypora;
 let state = createInitialState();
 let editor = null;
 let applyingEditorValue = false;
@@ -528,15 +529,15 @@ function normalizePreferences(value) {
 function applyPreferences(preferences) {
   const safe = normalizePreferences(preferences);
   const style = document.documentElement.style;
-  style.setProperty('--fucktypora-editor-font-size', `${safe.fontSize}px`);
-  style.setProperty('--fucktypora-editor-measure', `${safe.measure}px`);
+  style.setProperty('--fypora-editor-font-size', `${safe.fontSize}px`);
+  style.setProperty('--fypora-editor-measure', `${safe.measure}px`);
   style.setProperty('--font-reading', FONT_STACKS[safe.font]);
   return safe;
 }
 
 function readStoredPreferences() {
   try {
-    const raw = localStorage.getItem('fucktypora-preferences');
+    const raw = localStorage.getItem('fypora-preferences');
     return normalizePreferences(raw ? JSON.parse(raw) : {});
   } catch {
     return { ...DEFAULT_PREFERENCES };
@@ -545,7 +546,7 @@ function readStoredPreferences() {
 
 function writeStoredPreferences(preferences) {
   try {
-    localStorage.setItem('fucktypora-preferences', JSON.stringify(preferences));
+    localStorage.setItem('fypora-preferences', JSON.stringify(preferences));
   } catch {
     // Preferences are optional when storage is unavailable.
   }
@@ -583,7 +584,7 @@ function normalizeSettings(value) {
 
 function readStoredSettings() {
   try {
-    const raw = localStorage.getItem('fucktypora-settings');
+    const raw = localStorage.getItem('fypora-settings');
     return normalizeSettings(raw ? JSON.parse(raw) : {});
   } catch {
     return { ...DEFAULT_SETTINGS };
@@ -592,7 +593,7 @@ function readStoredSettings() {
 
 function writeStoredSettings(settings) {
   try {
-    localStorage.setItem('fucktypora-settings', JSON.stringify(settings));
+    localStorage.setItem('fypora-settings', JSON.stringify(settings));
   } catch {
     // Settings persistence is optional when storage is unavailable.
   }
@@ -779,7 +780,7 @@ function refreshDocumentChrome({ immediateCounts = false } = {}) {
   elements.title.classList.toggle('is-deleted', Boolean(state.externalDeleted));
   elements.dirty.hidden = !state.dirty;
   elements.saveState.textContent = state.dirty ? '未保存' : '已保存';
-  document.title = `${getDocumentLabel(state.title, state.dirty)} - FuckTypora`;
+  document.title = `${getDocumentLabel(state.title, state.dirty)} - fypora`;
   elements.editorEmpty.hidden = Boolean(state.content.trim());
   if (immediateCounts) updateCountsNow();
   else scheduleCounts();
@@ -1224,7 +1225,7 @@ function applyTheme(mode, { persist = true } = {}) {
   }
   if (persist) {
     try {
-      localStorage.setItem('fucktypora-theme', normalizedMode);
+      localStorage.setItem('fypora-theme', normalizedMode);
     } catch {
       // Theme persistence is optional when storage is unavailable.
     }
@@ -1300,7 +1301,7 @@ function setSidebarTab(tab) {
   state = patchState(state, { sidebarTab: next });
   refreshSidebarTabs();
   try {
-    localStorage.setItem('fucktypora-sidebar-tab', next);
+    localStorage.setItem('fypora-sidebar-tab', next);
   } catch {
     // Tab persistence is optional when storage is unavailable.
   }
@@ -1340,7 +1341,7 @@ function setSidebarWidth(value, persist = true) {
   applySidebarWidth(value);
   if (persist) {
     try {
-      localStorage.setItem('fucktypora-sidebar-width', String(sidebarWidth));
+      localStorage.setItem('fypora-sidebar-width', String(sidebarWidth));
     } catch {
       // Sidebar width persistence is optional.
     }
@@ -1404,7 +1405,7 @@ function setSplitRatio(value, persist = true) {
   applySplitRatio(value);
   if (persist) {
     try {
-      localStorage.setItem('fucktypora-split-ratio', String(splitRatio));
+      localStorage.setItem('fypora-split-ratio', String(splitRatio));
     } catch {
       // Window layout persistence is optional.
     }
@@ -2067,7 +2068,7 @@ async function loadFolderAtPath(folderPath, { pinned = false } = {}) {
     expandedFolders.clear();
     if (pinned) folderPinnedByUser = true;
     try {
-      localStorage.setItem('fucktypora-last-folder', listing.folderPath);
+      localStorage.setItem('fypora-last-folder', listing.folderPath);
     } catch {
       // Optional session persistence.
     }
@@ -2088,7 +2089,7 @@ async function openFolderFromDialog() {
     expandedFolders.clear();
     folderPinnedByUser = true;
     try {
-      localStorage.setItem('fucktypora-last-folder', listing.folderPath);
+      localStorage.setItem('fypora-last-folder', listing.folderPath);
     } catch {
       // Optional session persistence.
     }
@@ -2570,7 +2571,7 @@ async function loadDocumentIntoEditor(document, { newTab = false } = {}) {
   setStatus(`已打开 ${state.title}`);
   if (state.path) {
     try {
-      localStorage.setItem('fucktypora-last-document', state.path);
+      localStorage.setItem('fypora-last-document', state.path);
     } catch {
       // Optional session persistence.
     }
@@ -2727,7 +2728,7 @@ async function saveDocument(saveAs = false) {
     refreshDocumentChrome({ immediateCounts: true });
     if (state.path) {
       try {
-        localStorage.setItem('fucktypora-last-document', state.path);
+        localStorage.setItem('fypora-last-document', state.path);
       } catch {
         // Optional session persistence.
       }
@@ -3118,7 +3119,7 @@ const commandDefinitions = [
   { id: 'select-line', group: '编辑', label: '选中当前行', hint: 'Ctrl+L', run: () => selectCurrentLine(editor?.view) },
   { id: 'line-below', group: '编辑', label: '下方插入空行', hint: 'Ctrl+Enter', run: () => insertLineBelow(editor?.view) },
   { id: 'find', group: '编辑', label: '在当前文档中查找', hint: 'Ctrl+F', run: () => editor && openSearchPanel(editor.view) },
-  { id: 'show-about', group: '帮助', label: '关于 FuckTypora', hint: '', run: showAbout }
+  { id: 'show-about', group: '帮助', label: '关于 fypora', hint: '', run: showAbout }
 ];
 
 function showAbout() {
@@ -3130,7 +3131,7 @@ const commandById = new Map(commandDefinitions.map((command) => [command.id, com
 
 function readRecentCommandIds() {
   try {
-    const raw = localStorage.getItem('fucktypora-recent-commands');
+    const raw = localStorage.getItem('fypora-recent-commands');
     const parsed = raw ? JSON.parse(raw) : [];
     return Array.isArray(parsed)
       ? parsed.filter((id) => commandById.has(id)).slice(0, 5)
@@ -3148,7 +3149,7 @@ function recordRecentCommand(commandId) {
   ].slice(0, 5);
   try {
     localStorage.setItem(
-      'fucktypora-recent-commands',
+      'fypora-recent-commands',
       JSON.stringify(recentCommandIds)
     );
   } catch {
@@ -3671,7 +3672,7 @@ async function renameFolderEntry(entry) {
     }
     if (String(state.path ?? '').toLowerCase() === oldKey) {
       try {
-        localStorage.setItem('fucktypora-last-document', result.newPath);
+        localStorage.setItem('fypora-last-document', result.newPath);
       } catch {
         // Optional session persistence.
       }
@@ -4472,10 +4473,11 @@ async function initialize() {
   if (runtimePlatform && elements.frame) {
     elements.frame.dataset.platform = runtimePlatform;
   }
+  attachAutoHideScrollbars(document);
   recentCommandIds = readRecentCommandIds();
   let savedThemeMode = 'system';
   try {
-    const rawTheme = localStorage.getItem('fucktypora-theme');
+    const rawTheme = localStorage.getItem('fypora-theme');
     if (rawTheme === 'dark' || rawTheme === 'light' || rawTheme === 'system') {
       savedThemeMode = rawTheme;
     }
@@ -4487,19 +4489,19 @@ async function initialize() {
   state = patchState(state, { theme: effectiveTheme });
   desktop?.system?.setWindowTheme?.(effectiveTheme);
   try {
-    splitRatio = Number(localStorage.getItem('fucktypora-split-ratio')) || 52;
+    splitRatio = Number(localStorage.getItem('fypora-split-ratio')) || 52;
   } catch {
     splitRatio = 52;
   }
   applySplitRatio(splitRatio);
   try {
-    sidebarWidth = Number(localStorage.getItem('fucktypora-sidebar-width')) || 248;
+    sidebarWidth = Number(localStorage.getItem('fypora-sidebar-width')) || 248;
   } catch {
     sidebarWidth = 248;
   }
   applySidebarWidth(sidebarWidth);
   try {
-    const savedTab = localStorage.getItem('fucktypora-sidebar-tab');
+    const savedTab = localStorage.getItem('fypora-sidebar-tab');
     if (savedTab === 'outline' || savedTab === 'files') {
       state = patchState(state, { sidebarTab: savedTab });
     }
@@ -4529,8 +4531,8 @@ async function initialize() {
     let lastFolder = '';
     let lastDoc = '';
     try {
-      lastFolder = localStorage.getItem('fucktypora-last-folder') || '';
-      lastDoc = localStorage.getItem('fucktypora-last-document') || '';
+      lastFolder = localStorage.getItem('fypora-last-folder') || '';
+      lastDoc = localStorage.getItem('fypora-last-document') || '';
     } catch {
       lastFolder = '';
       lastDoc = '';

@@ -31,7 +31,7 @@ export function createWindowOptions({
     ...(isMac
       ? { trafficLightPosition: { x: 14, y: 15 } }
       : { titleBarOverlay: overlay }),
-    title: 'FuckTypora',
+    title: 'fypora',
     webPreferences: {
       preload: preloadPath,
       contextIsolation: true,

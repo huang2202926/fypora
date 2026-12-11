@@ -1,13 +1,13 @@
-/* FuckTypora's visual system is original; all fonts are local. */
+/* fypora's visual system is original; all fonts are local. */
 
 :root {
   color-scheme: light;
   --font-ui: "Segoe UI", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
   --font-reading: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", sans-serif;
   --font-mono: "Cascadia Mono", Consolas, "SFMono-Regular", monospace;
-  --fucktypora-editor-font: var(--font-reading);
-  --fucktypora-editor-font-size: 16px;
-  --fucktypora-editor-measure: 860px;
+  --fypora-editor-font: var(--font-reading);
+  --fypora-editor-font-size: 16px;
+  --fypora-editor-measure: 860px;
   --header-height: 44px;
   --status-height: 26px;
   --sidebar-width: 240px;
@@ -43,18 +43,18 @@
   --code: #f6f8fa;
   --blockquote: #57606a;
 
-  --fucktypora-text: var(--text);
-  --fucktypora-muted: var(--muted);
-  --fucktypora-accent: var(--accent);
-  --fucktypora-selection: var(--selection);
-  --fucktypora-border: var(--border);
-  --fucktypora-editor-marker: var(--faint);
-  --fucktypora-inline-code-bg: var(--inline-code);
-  --fucktypora-code-bg: var(--code);
-  --fucktypora-link: #1d4ed8;
-  --fucktypora-table-row: #f9fafb;
-  --fucktypora-table-head: #f3f4f6;
-  --fucktypora-table-edit-bg: rgba(37, 99, 235, 0.06);
+  --fypora-text: var(--text);
+  --fypora-muted: var(--muted);
+  --fypora-accent: var(--accent);
+  --fypora-selection: var(--selection);
+  --fypora-border: var(--border);
+  --fypora-editor-marker: var(--faint);
+  --fypora-inline-code-bg: var(--inline-code);
+  --fypora-code-bg: var(--code);
+  --fypora-link: #1d4ed8;
+  --fypora-table-row: #f9fafb;
+  --fypora-table-head: #f3f4f6;
+  --fypora-table-edit-bg: rgba(37, 99, 235, 0.06);
 }
 
 .app-frame[data-theme="dark"] {
@@ -89,18 +89,18 @@
   --inline-code: rgba(148, 163, 184, 0.16);
   --code: #252629;
   --blockquote: #cbd5e1;
-  --fucktypora-text: var(--text);
-  --fucktypora-muted: var(--muted);
-  --fucktypora-accent: var(--accent);
-  --fucktypora-selection: var(--selection);
-  --fucktypora-border: var(--border);
-  --fucktypora-editor-marker: var(--faint);
-  --fucktypora-inline-code-bg: var(--inline-code);
-  --fucktypora-code-bg: var(--code);
-  --fucktypora-link: #60a5fa;
-  --fucktypora-table-row: rgba(255, 255, 255, 0.03);
-  --fucktypora-table-head: rgba(255, 255, 255, 0.07);
-  --fucktypora-table-edit-bg: rgba(96, 165, 250, 0.11);
+  --fypora-text: var(--text);
+  --fypora-muted: var(--muted);
+  --fypora-accent: var(--accent);
+  --fypora-selection: var(--selection);
+  --fypora-border: var(--border);
+  --fypora-editor-marker: var(--faint);
+  --fypora-inline-code-bg: var(--inline-code);
+  --fypora-code-bg: var(--code);
+  --fypora-link: #60a5fa;
+  --fypora-table-row: rgba(255, 255, 255, 0.03);
+  --fypora-table-head: rgba(255, 255, 255, 0.07);
+  --fypora-table-edit-bg: rgba(96, 165, 250, 0.11);
 }
 
 * {
@@ -172,11 +172,19 @@ dialog,
   min-height: 42px;
   border: 3px solid transparent;
   border-radius: 999px;
+  background: transparent;
+  background-clip: padding-box;
+}
+
+.is-scrolling::-webkit-scrollbar-thumb {
   background: var(--scroll-thumb);
   background-clip: padding-box;
 }
 
-::-webkit-scrollbar-thumb:hover {
+::-webkit-scrollbar-thumb:hover,
+::-webkit-scrollbar-thumb:active,
+.is-scrolling::-webkit-scrollbar-thumb:hover,
+.is-scrolling::-webkit-scrollbar-thumb:active {
   background: var(--scroll-thumb-hover);
   background-clip: padding-box;
 }
@@ -945,12 +953,12 @@ body.is-resizing-sidebar {
 }
 
 .preview-content {
-  max-width: var(--fucktypora-editor-measure);
+  max-width: var(--fypora-editor-measure);
   min-height: 100%;
   margin: 0 auto;
   padding: 36px 36px 140px;
   color: var(--text);
-  font: var(--fucktypora-editor-font-size, 16px)/1.75 var(--font-reading);
+  font: var(--fypora-editor-font-size, 16px)/1.75 var(--font-reading);
   overflow-wrap: anywhere;
 }
 
@@ -1007,8 +1015,8 @@ body.is-resizing-sidebar {
 }
 
 .preview-content a {
-  color: var(--fucktypora-link);
-  text-decoration-color: color-mix(in srgb, var(--fucktypora-link) 45%, transparent);
+  color: var(--fypora-link);
+  text-decoration-color: color-mix(in srgb, var(--fypora-link) 45%, transparent);
   text-underline-offset: 0.16em;
 }
 
@@ -1118,7 +1126,7 @@ body.is-resizing-sidebar {
 
 .preview-content th {
   color: var(--text);
-  background: var(--fucktypora-table-head);
+  background: var(--fypora-table-head);
   font-weight: 600;
 }
 
@@ -1135,7 +1143,7 @@ body.is-resizing-sidebar {
 }
 
 .preview-content tr:nth-child(even) td {
-  background: var(--fucktypora-table-row);
+  background: var(--fypora-table-row);
 }
 
 .preview-content :not(pre) > code {
@@ -1811,31 +1819,31 @@ input:focus-visible,
   color: color-mix(in srgb, var(--faint) 72%, transparent);
 }
 
-.fucktypora-mode-instant .cm-scroller {
+.fypora-mode-instant .cm-scroller {
   padding-top: 32px;
 }
 
-.fucktypora-mode-source,
-.fucktypora-mode-split {
-  --fucktypora-editor-font: var(--font-mono);
-  --fucktypora-editor-font-size: 14px;
+.fypora-mode-source,
+.fypora-mode-split {
+  --fypora-editor-font: var(--font-mono);
+  --fypora-editor-font-size: 14px;
 }
 
-.fucktypora-mode-source .cm-scroller,
-.fucktypora-mode-split .cm-scroller {
+.fypora-mode-source .cm-scroller,
+.fypora-mode-split .cm-scroller {
   padding-top: 30px;
   font-family: var(--font-mono) !important;
   font-size: 14px !important;
   line-height: 1.6 !important;
 }
 
-.fucktypora-mode-source .cm-gutters,
-.fucktypora-mode-split .cm-gutters {
+.fypora-mode-source .cm-gutters,
+.fypora-mode-split .cm-gutters {
   line-height: 1.6;
 }
 
-.fucktypora-mode-source .cm-content,
-.fucktypora-mode-split .cm-content {
+.fypora-mode-source .cm-content,
+.fypora-mode-split .cm-content {
   padding-right: 34px;
   padding-left: 34px;
 }
@@ -1925,8 +1933,8 @@ input:focus-visible,
     padding-left: 14px;
   }
 
-  .fucktypora-mode-source .cm-content,
-  .fucktypora-mode-split .cm-content {
+  .fypora-mode-source .cm-content,
+  .fypora-mode-split .cm-content {
     padding-right: 22px;
     padding-left: 22px;
   }
@@ -1939,7 +1947,7 @@ input:focus-visible,
 
 @media (max-width: 720px) {
   :root {
-    --fucktypora-editor-font-size: 16px;
+    --fypora-editor-font-size: 16px;
   }
 
   .app-header {

@@ -51,7 +51,7 @@ export function renderMermaidSvg(source, { theme = 'light', renderer = null } = 
     }
 
     renderSequence += 1;
-    const diagramId = `fucktypora-mermaid-${renderSequence}`;
+    const diagramId = `fypora-mermaid-${renderSequence}`;
 
     try {
       let svg = '';

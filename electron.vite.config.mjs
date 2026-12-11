@@ -3,7 +3,7 @@ import { defineConfig, externalizeDepsPlugin } from 'electron-vite';
 // The dev server needs its HMR websocket, but shipped builds should not allow
 // arbitrary localhost connections from the renderer.
 const productionCspPlugin = {
-  name: 'fucktypora-production-csp',
+  name: 'fypora-production-csp',
   apply: 'build',
   transformIndexHtml(html) {
     return html.replace(

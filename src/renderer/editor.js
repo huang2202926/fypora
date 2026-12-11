@@ -34,36 +34,36 @@ import { createInstantPreview, instantPreviewTheme } from './instant-preview.js'
 const editorTheme = EditorView.theme({
   '&': {
     height: '100%',
-    color: 'var(--fucktypora-text, #24292f)',
+    color: 'var(--fypora-text, #24292f)',
     backgroundColor: 'transparent',
-    fontSize: 'var(--fucktypora-editor-font-size, 16px)'
+    fontSize: 'var(--fypora-editor-font-size, 16px)'
   },
   '.cm-scroller': {
     overflow: 'auto',
     fontFamily:
-      'var(--fucktypora-editor-font, "Segoe UI", "Microsoft YaHei UI", sans-serif)',
+      'var(--fypora-editor-font, "Segoe UI", "Microsoft YaHei UI", sans-serif)',
     lineHeight: '1.75',
     padding: '32px 0 120px'
   },
   '.cm-content': {
-    maxWidth: 'var(--fucktypora-editor-measure, 860px)',
+    maxWidth: 'var(--fypora-editor-measure, 860px)',
     margin: '0 auto',
     padding: '0 36px',
-    caretColor: 'var(--fucktypora-accent, #2563eb)'
+    caretColor: 'var(--fypora-accent, #2563eb)'
   },
   '.cm-line': { padding: '0 2px' },
   '.cm-gutters': {
     backgroundColor: 'transparent',
     border: 'none',
-    color: 'var(--fucktypora-muted, #57606a)'
+    color: 'var(--fypora-muted, #57606a)'
   },
   '.cm-activeLine': { backgroundColor: 'transparent' },
   '.cm-activeLineGutter': { backgroundColor: 'transparent' },
   '.cm-selectionBackground': {
-    backgroundColor: 'var(--fucktypora-selection, rgba(37, 99, 235, 0.16)) !important'
+    backgroundColor: 'var(--fypora-selection, rgba(37, 99, 235, 0.16)) !important'
   },
   '&.cm-focused': { outline: 'none' },
-  '.cm-cursor': { borderLeftColor: 'var(--fucktypora-accent, #2563eb)' },
+  '.cm-cursor': { borderLeftColor: 'var(--fypora-accent, #2563eb)' },
   '.cm-md-heading-1': {
     fontSize: '2em',
     fontWeight: '700',
@@ -72,7 +72,7 @@ const editorTheme = EditorView.theme({
     paddingTop: '0.5em',
     paddingBottom: '0.28em',
     marginBottom: '0.35em',
-    borderBottom: '1px solid var(--fucktypora-border, #e5e7eb)'
+    borderBottom: '1px solid var(--fypora-border, #e5e7eb)'
   },
   '.cm-md-heading-2': {
     fontSize: '1.52em',
@@ -82,7 +82,7 @@ const editorTheme = EditorView.theme({
     paddingTop: '0.6em',
     paddingBottom: '0.24em',
     marginBottom: '0.25em',
-    borderBottom: '1px solid var(--fucktypora-border, #e5e7eb)'
+    borderBottom: '1px solid var(--fypora-border, #e5e7eb)'
   },
   '.cm-md-heading-3': {
     fontSize: '1.26em',
@@ -92,15 +92,15 @@ const editorTheme = EditorView.theme({
   },
   '.cm-md-heading-4': { fontSize: '1.1em', fontWeight: '650' },
   '.cm-md-heading-5': { fontSize: '1em', fontWeight: '650' },
-  '.cm-md-heading-6': { fontSize: '0.94em', fontWeight: '650', color: 'var(--fucktypora-muted, #57606a)' },
+  '.cm-md-heading-6': { fontSize: '0.94em', fontWeight: '650', color: 'var(--fypora-muted, #57606a)' },
   '.cm-md-cursor-context .cm-md-mark': {
-    color: 'var(--fucktypora-text, #24292f)',
+    color: 'var(--fypora-text, #24292f)',
     opacity: '0.75'
   }
 });
 
 const splitStateTheme = EditorView.theme({
-  '&': { borderRight: '1px solid var(--fucktypora-border, #ddd3c6)' }
+  '&': { borderRight: '1px solid var(--fypora-border, #ddd3c6)' }
 });
 
 function editingExtensions(editing) {
@@ -109,7 +109,7 @@ function editingExtensions(editing) {
 
 function modeExtensions(mode) {
   const modeClass = EditorView.editorAttributes.of({
-    class: `fucktypora-editor fucktypora-mode-${mode}`
+    class: `fypora-editor fypora-mode-${mode}`
   });
 
   if (mode === 'instant') {

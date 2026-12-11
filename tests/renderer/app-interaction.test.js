@@ -250,7 +250,7 @@ describe('renderer application interactions', () => {
     vi.resetModules();
     document.body.innerHTML = '<div id="app"></div>';
     localStorage.clear();
-    window.fucktypora = createDesktopMock();
+    window.fypora = createDesktopMock();
     Range.prototype.getClientRects = vi.fn(() => ({
       length: 0,
       item: () => null
@@ -274,7 +274,7 @@ describe('renderer application interactions', () => {
   afterEach(() => {
     vi.useRealTimers();
     document.body.innerHTML = '';
-    delete window.fucktypora;
+    delete window.fypora;
   });
 
   it('opens a document when the sidebar Open File button is clicked', async () => {
@@ -285,13 +285,13 @@ describe('renderer application interactions', () => {
       return button;
     });
     await vi.waitFor(() => {
-      expect(window.fucktypora.files.recent).toHaveBeenCalled();
+      expect(window.fypora.files.recent).toHaveBeenCalled();
     });
 
     openButton.click();
 
     await vi.waitFor(() => {
-      expect(window.fucktypora.files.open).toHaveBeenCalledOnce();
+      expect(window.fypora.files.open).toHaveBeenCalledOnce();
       expect(document.querySelector('#document-title')?.textContent).toBe('opened.md');
       expect(document.querySelector('.cm-content')?.textContent).toContain('已打开文件');
     });
@@ -305,21 +305,21 @@ describe('renderer application interactions', () => {
       return button;
     });
     await vi.waitFor(() => {
-      expect(window.fucktypora.files.recent).toHaveBeenCalled();
+      expect(window.fypora.files.recent).toHaveBeenCalled();
     });
 
     themeButton.click();
 
     await vi.waitFor(() => {
       expect(document.querySelector('#app-frame')?.dataset.theme).toBe('dark');
-      expect(window.fucktypora.system.setWindowTheme).toHaveBeenCalledWith('dark');
+      expect(window.fypora.system.setWindowTheme).toHaveBeenCalledWith('dark');
     });
   });
 
   it('shows the product name in the window header', async () => {
     await import('../../src/renderer/app.js');
 
-    expect(document.querySelector('#app-name')?.textContent).toBe('FuckTypora');
+    expect(document.querySelector('#app-name')?.textContent).toBe('fypora');
     const brandImage = document.querySelector('.brand-mark img');
     expect(brandImage).not.toBeNull();
     expect(brandImage.getAttribute('alt')).toBe('');
@@ -348,11 +348,11 @@ describe('renderer application interactions', () => {
       expect(
         document.querySelector('[data-sidebar-tab="files"]').getAttribute('aria-selected')
       ).toBe('false');
-      expect(localStorage.getItem('fucktypora-sidebar-tab')).toBe('outline');
+      expect(localStorage.getItem('fypora-sidebar-tab')).toBe('outline');
     });
 
     it('restores the saved sidebar tab on startup', async () => {
-      localStorage.setItem('fucktypora-sidebar-tab', 'outline');
+      localStorage.setItem('fypora-sidebar-tab', 'outline');
       await import('../../src/renderer/app.js');
 
       await vi.waitFor(() => {
@@ -390,7 +390,7 @@ describe('renderer application interactions', () => {
 
       document.querySelector('[data-action="open-document"]').click();
       await vi.waitFor(() => {
-        expect(window.fucktypora.files.open).toHaveBeenCalledOnce();
+        expect(window.fypora.files.open).toHaveBeenCalledOnce();
       });
 
       outlineTab().click();
@@ -428,14 +428,14 @@ describe('renderer application interactions', () => {
     aboutItem.click();
 
     await vi.waitFor(() => {
-      expect(window.fucktypora.system.about).toHaveBeenCalledOnce();
+      expect(window.fypora.system.about).toHaveBeenCalledOnce();
     });
   });
 
   it('keeps instant mode editable and renders the preview in split view', async () => {
     await import('../../src/renderer/app.js');
     await vi.waitFor(() => {
-      expect(window.fucktypora.files.recent).toHaveBeenCalled();
+      expect(window.fypora.files.recent).toHaveBeenCalled();
     });
 
     document.querySelector('[data-action="open-document"]').click();
@@ -482,7 +482,7 @@ describe('renderer application interactions', () => {
       return button;
     });
     await vi.waitFor(() => {
-      expect(window.fucktypora.files.recent).toHaveBeenCalled();
+      expect(window.fypora.files.recent).toHaveBeenCalled();
     });
     openButton.click();
     await vi.waitFor(() => {
@@ -552,7 +552,7 @@ describe('renderer application interactions', () => {
   });
 
   it('jumps the editor and active outline when a heading is clicked', async () => {
-    window.fucktypora.files.open = vi.fn(async () => ({
+    window.fypora.files.open = vi.fn(async () => ({
       path: 'C:\\notes\\sections.md',
       name: 'sections.md',
       content: '# 第一节\n\n正文\n\n## 第二节\n\n更多正文',
@@ -563,7 +563,7 @@ describe('renderer application interactions', () => {
 
     await import('../../src/renderer/app.js');
     await vi.waitFor(() => {
-      expect(window.fucktypora.files.recent).toHaveBeenCalled();
+      expect(window.fypora.files.recent).toHaveBeenCalled();
     });
 
     document.querySelector('[data-action="open-document"]').click();
@@ -588,10 +588,10 @@ describe('renderer application interactions', () => {
   });
 
   it('resizes the sidebar by pointer and keyboard, then persists its width', async () => {
-    localStorage.setItem('fucktypora-sidebar-width', '320');
+    localStorage.setItem('fypora-sidebar-width', '320');
     await import('../../src/renderer/app.js');
     await vi.waitFor(() => {
-      expect(window.fucktypora.files.recent).toHaveBeenCalled();
+      expect(window.fypora.files.recent).toHaveBeenCalled();
     });
 
     const frame = document.querySelector('#app-frame');
@@ -624,13 +624,13 @@ describe('renderer application interactions', () => {
     divider.dispatchEvent(
       new MouseEvent('pointerup', { bubbles: true, clientX: 364 })
     );
-    expect(localStorage.getItem('fucktypora-sidebar-width')).toBe('364');
+    expect(localStorage.getItem('fypora-sidebar-width')).toBe('364');
 
     divider.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })
     );
     expect(frame.style.getPropertyValue('--sidebar-width')).toBe('372px');
-    expect(localStorage.getItem('fucktypora-sidebar-width')).toBe('372');
+    expect(localStorage.getItem('fypora-sidebar-width')).toBe('372');
 
     document.querySelector('[data-action="toggle-sidebar"]').click();
     expect(divider.hidden).toBe(true);
@@ -647,7 +647,7 @@ describe('renderer application interactions', () => {
     // with requestAnimationFrame starved, as it is in a hidden window.
     async function mountSplitView({ echo = true } = {}) {
       const frames = starveFrames(cleanups);
-      window.fucktypora.files.open = vi.fn(async () => ({
+      window.fypora.files.open = vi.fn(async () => ({
         path: 'C:\\notes\\sync.md',
         name: 'sync.md',
         content: sampleContent,
@@ -658,7 +658,7 @@ describe('renderer application interactions', () => {
 
       await import('../../src/renderer/app.js');
       await vi.waitFor(() => {
-        expect(window.fucktypora.files.recent).toHaveBeenCalled();
+        expect(window.fypora.files.recent).toHaveBeenCalled();
       });
 
       document.querySelector('[data-action="open-document"]').click();
@@ -820,7 +820,7 @@ describe('renderer application interactions', () => {
       return button;
     });
     await vi.waitFor(() => {
-      expect(window.fucktypora.files.recent).toHaveBeenCalled();
+      expect(window.fypora.files.recent).toHaveBeenCalled();
     });
 
     paletteButton.click();
@@ -843,12 +843,12 @@ describe('renderer application interactions', () => {
       new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })
     );
     await vi.waitFor(() => {
-      expect(window.fucktypora.files.open).toHaveBeenCalledOnce();
+      expect(window.fypora.files.open).toHaveBeenCalledOnce();
     });
   });
 
   it('toggles a task checkbox from the rendered split preview', async () => {
-    window.fucktypora.files.open.mockResolvedValue({
+    window.fypora.files.open.mockResolvedValue({
       path: 'C:\\notes\\tasks.md',
       name: 'tasks.md',
       content: '- [ ] 任务',
@@ -863,7 +863,7 @@ describe('renderer application interactions', () => {
       return button;
     });
     await vi.waitFor(() => {
-      expect(window.fucktypora.files.recent).toHaveBeenCalled();
+      expect(window.fypora.files.recent).toHaveBeenCalled();
     });
 
     openButton.click();
@@ -889,7 +889,7 @@ describe('renderer application interactions', () => {
   });
 
   it('saves a pasted image into assets and inserts Markdown', async () => {
-    window.fucktypora.files.saveAs.mockResolvedValue({
+    window.fypora.files.saveAs.mockResolvedValue({
       path: 'C:\\notes\\note.md',
       name: 'note.md',
       content: '',
@@ -897,7 +897,7 @@ describe('renderer application interactions', () => {
       bom: false,
       mtimeMs: 20
     });
-    window.fucktypora.files.saveClipboardImage.mockResolvedValue({
+    window.fypora.files.saveClipboardImage.mockResolvedValue({
       path: 'C:\\notes\\assets\\image-1.png',
       markdownPath: 'assets/image-1.png'
     });
@@ -908,7 +908,7 @@ describe('renderer application interactions', () => {
       return element;
     });
     await vi.waitFor(() => {
-      expect(window.fucktypora.files.recent).toHaveBeenCalled();
+      expect(window.fypora.files.recent).toHaveBeenCalled();
     });
 
     const paste = new Event('paste', { bubbles: true, cancelable: true });
@@ -928,11 +928,11 @@ describe('renderer application interactions', () => {
       return title;
     });
     expect(promptTitle.textContent).toBe('需要先保存文档');
-    expect(window.fucktypora.files.saveAs).not.toHaveBeenCalled();
+    expect(window.fypora.files.saveAs).not.toHaveBeenCalled();
     document.querySelector('[data-decision="save"]').click();
 
     await vi.waitFor(() => {
-      expect(window.fucktypora.files.saveClipboardImage).toHaveBeenCalledWith(
+      expect(window.fypora.files.saveClipboardImage).toHaveBeenCalledWith(
         'C:\\notes\\note.md'
       );
       expect(document.querySelector('.cm-md-image img')?.alt).toBe('粘贴的图片');
@@ -943,7 +943,7 @@ describe('renderer application interactions', () => {
   });
 
   it('imports a dropped image instead of trying to open it as a document', async () => {
-    window.fucktypora.files.saveAs.mockResolvedValue({
+    window.fypora.files.saveAs.mockResolvedValue({
       path: 'C:\\notes\\note.md',
       name: 'note.md',
       content: '',
@@ -951,16 +951,16 @@ describe('renderer application interactions', () => {
       bom: false,
       mtimeMs: 20
     });
-    window.fucktypora.files.pathForDroppedFile.mockReturnValue(
+    window.fypora.files.pathForDroppedFile.mockReturnValue(
       'C:\\photos\\photo.png'
     );
-    window.fucktypora.files.importImage.mockResolvedValue({
+    window.fypora.files.importImage.mockResolvedValue({
       path: 'C:\\notes\\assets\\image-photo.png',
       markdownPath: 'assets/image-photo.png'
     });
     await import('../../src/renderer/app.js');
     await vi.waitFor(() => {
-      expect(window.fucktypora.files.recent).toHaveBeenCalled();
+      expect(window.fypora.files.recent).toHaveBeenCalled();
     });
 
     const file = new File([new Uint8Array([1, 2, 3])], 'photo.png', {
@@ -981,7 +981,7 @@ describe('renderer application interactions', () => {
     document.querySelector('[data-decision="save"]').click();
 
     await vi.waitFor(() => {
-      expect(window.fucktypora.files.importImage).toHaveBeenCalledWith(
+      expect(window.fypora.files.importImage).toHaveBeenCalledWith(
         'C:\\notes\\note.md',
         'C:\\photos\\photo.png'
       );
@@ -990,7 +990,7 @@ describe('renderer application interactions', () => {
   });
 
   it('jumps to an in-document anchor instead of opening it externally', async () => {
-    window.fucktypora.files.open.mockResolvedValue({
+    window.fypora.files.open.mockResolvedValue({
       path: 'C:\\notes\\anchors.md',
       name: 'anchors.md',
       content: '# 第一节\n\n[跳到第二节](#第二节)\n\n## 第二节',
@@ -1009,7 +1009,7 @@ describe('renderer application interactions', () => {
         return button;
       });
       await vi.waitFor(() => {
-        expect(window.fucktypora.files.recent).toHaveBeenCalled();
+        expect(window.fypora.files.recent).toHaveBeenCalled();
       });
       openButton.click();
       await vi.waitFor(() => {
@@ -1031,7 +1031,7 @@ describe('renderer application interactions', () => {
 
       link.click();
 
-      expect(window.fucktypora.system.openExternal).not.toHaveBeenCalled();
+      expect(window.fypora.system.openExternal).not.toHaveBeenCalled();
       expect(scrollIntoView).toHaveBeenCalled();
     } finally {
       Element.prototype.scrollIntoView = originalScrollIntoView;
@@ -1043,7 +1043,7 @@ describe('renderer application interactions', () => {
       { length: 5001 },
       (_value, index) => `line ${index + 1}`
     ).join('\n');
-    window.fucktypora.files.open.mockResolvedValue({
+    window.fypora.files.open.mockResolvedValue({
       path: 'C:\\notes\\large.txt',
       name: 'large.txt',
       content,
@@ -1058,7 +1058,7 @@ describe('renderer application interactions', () => {
       return button;
     });
     await vi.waitFor(() => {
-      expect(window.fucktypora.files.recent).toHaveBeenCalled();
+      expect(window.fypora.files.recent).toHaveBeenCalled();
     });
 
     openButton.click();
@@ -1076,7 +1076,7 @@ describe('renderer application interactions', () => {
   it('applies and persists appearance preferences', async () => {
     await import('../../src/renderer/app.js');
     await vi.waitFor(() => {
-      expect(window.fucktypora.files.recent).toHaveBeenCalled();
+      expect(window.fypora.files.recent).toHaveBeenCalled();
     });
 
     document.querySelector('[data-action="open-palette"]').click();
@@ -1101,15 +1101,15 @@ describe('renderer application interactions', () => {
 
     expect(
       document.documentElement.style.getPropertyValue(
-        '--fucktypora-editor-font-size'
+        '--fypora-editor-font-size'
       )
     ).toBe('20px');
     expect(
       document.documentElement.style.getPropertyValue(
-        '--fucktypora-editor-measure'
+        '--fypora-editor-measure'
       )
     ).toBe('820px');
-    expect(JSON.parse(localStorage.getItem('fucktypora-preferences'))).toEqual({
+    expect(JSON.parse(localStorage.getItem('fypora-preferences'))).toEqual({
       fontSize: 20,
       measure: 820,
       font: 'sans'
@@ -1117,7 +1117,7 @@ describe('renderer application interactions', () => {
   });
 
   it('asks before overwriting a file changed on disk and retries with force', async () => {
-    window.fucktypora.files.save
+    window.fypora.files.save
       .mockRejectedValueOnce(
         new Error(
           `Error invoking remote method 'file:save': Error: FT_STALE_FILE: changed`
@@ -1138,7 +1138,7 @@ describe('renderer application interactions', () => {
       return button;
     });
     await vi.waitFor(() => {
-      expect(window.fucktypora.files.recent).toHaveBeenCalled();
+      expect(window.fypora.files.recent).toHaveBeenCalled();
     });
     openButton.click();
     await vi.waitFor(() => {
@@ -1154,7 +1154,7 @@ describe('renderer application interactions', () => {
     saveCommand.click();
 
     await vi.waitFor(() => {
-      expect(window.fucktypora.files.save).toHaveBeenCalledTimes(1);
+      expect(window.fypora.files.save).toHaveBeenCalledTimes(1);
     });
     const stalePrompt = await vi.waitFor(() => {
       const title = document.querySelector('#decision-title');
@@ -1168,9 +1168,9 @@ describe('renderer application interactions', () => {
     document.querySelector('[data-decision="save"]').click();
 
     await vi.waitFor(() => {
-      expect(window.fucktypora.files.save).toHaveBeenCalledTimes(2);
+      expect(window.fypora.files.save).toHaveBeenCalledTimes(2);
     });
-    expect(window.fucktypora.files.save.mock.calls[1][0]).toMatchObject({
+    expect(window.fypora.files.save.mock.calls[1][0]).toMatchObject({
       path: 'C:\\notes\\opened.md',
       force: true
     });
@@ -1178,7 +1178,7 @@ describe('renderer application interactions', () => {
 
   it('restores the recovery draft selected in the banner', async () => {
     const now = Date.now();
-    window.fucktypora.recovery.list.mockResolvedValue([
+    window.fypora.recovery.list.mockResolvedValue([
       { id: 'draft-a', title: '草稿 A', path: '', content: '# A', updatedAt: now },
       {
         id: 'draft-b',
@@ -1210,7 +1210,7 @@ describe('renderer application interactions', () => {
   });
 
   it('opens a Typora-style context menu on right-click and supports Ctrl+Click on links', async () => {
-    window.fucktypora.files.open = vi.fn(async () => ({
+    window.fypora.files.open = vi.fn(async () => ({
       path: 'C:\\notes\\links.md',
       name: 'links.md',
       content: '访问 [官网](https://example.com)\n\n正文',
@@ -1225,7 +1225,7 @@ describe('renderer application interactions', () => {
       return button;
     });
     await vi.waitFor(() => {
-      expect(window.fucktypora.files.recent).toHaveBeenCalled();
+      expect(window.fypora.files.recent).toHaveBeenCalled();
     });
     openButton.click();
     await vi.waitFor(() => {
@@ -1241,7 +1241,7 @@ describe('renderer application interactions', () => {
       new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true })
     );
     await vi.waitFor(() => {
-      expect(window.fucktypora.system.openExternal).toHaveBeenCalledWith(
+      expect(window.fypora.system.openExternal).toHaveBeenCalledWith(
         'https://example.com'
       );
     });
@@ -1264,7 +1264,7 @@ describe('renderer application interactions', () => {
   });
 
   it('lists folder files in the sidebar and highlights the open document', async () => {
-    window.fucktypora.files.openFolder.mockResolvedValue({
+    window.fypora.files.openFolder.mockResolvedValue({
       folderPath: 'C:\\notes',
       folderName: 'notes',
       entries: [
@@ -1292,7 +1292,7 @@ describe('renderer application interactions', () => {
   it('renders Chinese labels in the search and replace panel', async () => {
     await import('../../src/renderer/app.js');
     await vi.waitFor(() => {
-      expect(window.fucktypora.files.recent).toHaveBeenCalled();
+      expect(window.fypora.files.recent).toHaveBeenCalled();
     });
 
     // Switch to an editable mode so Replace controls are rendered too.
@@ -1320,11 +1320,11 @@ describe('renderer application interactions', () => {
   it('previews appearance preferences live and reverts them on cancel', async () => {
     await import('../../src/renderer/app.js');
     await vi.waitFor(() => {
-      expect(window.fucktypora.files.recent).toHaveBeenCalled();
+      expect(window.fypora.files.recent).toHaveBeenCalled();
     });
 
     expect(
-      document.documentElement.style.getPropertyValue('--fucktypora-editor-measure')
+      document.documentElement.style.getPropertyValue('--fypora-editor-measure')
     ).toBe('860px');
 
     document.querySelector('[data-action="open-palette"]').click();
@@ -1349,10 +1349,10 @@ describe('renderer application interactions', () => {
     measureInput.dispatchEvent(new Event('input', { bubbles: true }));
 
     expect(
-      document.documentElement.style.getPropertyValue('--fucktypora-editor-font-size')
+      document.documentElement.style.getPropertyValue('--fypora-editor-font-size')
     ).toBe('22px');
     expect(
-      document.documentElement.style.getPropertyValue('--fucktypora-editor-measure')
+      document.documentElement.style.getPropertyValue('--fypora-editor-measure')
     ).toBe('1040px');
     expect(document.querySelector('#pref-font-size-value')?.textContent).toBe('22px');
     expect(document.querySelector('#pref-measure-value')?.textContent).toBe('1040px');
@@ -1360,16 +1360,16 @@ describe('renderer application interactions', () => {
     document.querySelector('[data-pref-action="cancel"]').click();
 
     expect(
-      document.documentElement.style.getPropertyValue('--fucktypora-editor-font-size')
+      document.documentElement.style.getPropertyValue('--fypora-editor-font-size')
     ).toBe('16px');
     expect(
-      document.documentElement.style.getPropertyValue('--fucktypora-editor-measure')
+      document.documentElement.style.getPropertyValue('--fypora-editor-measure')
     ).toBe('860px');
   });
 
   it('silently reloads clean external changes and warns on dirty conflicts', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    window.fucktypora.files.info.mockResolvedValue({
+    window.fypora.files.info.mockResolvedValue({
       path: 'C:\\notes\\opened.md',
       name: 'opened.md',
       size: 20,
@@ -1382,20 +1382,20 @@ describe('renderer application interactions', () => {
       return button;
     });
     await vi.waitFor(() => {
-      expect(window.fucktypora.files.recent).toHaveBeenCalled();
+      expect(window.fypora.files.recent).toHaveBeenCalled();
     });
     openButton.click();
     await vi.waitFor(() => {
       expect(document.querySelector('#document-title')?.textContent).toBe('opened.md');
     });
 
-    window.fucktypora.files.info.mockResolvedValue({
+    window.fypora.files.info.mockResolvedValue({
       path: 'C:\\notes\\opened.md',
       name: 'opened.md',
       size: 30,
       mtimeMs: 25
     });
-    window.fucktypora.files.peek.mockResolvedValue({
+    window.fypora.files.peek.mockResolvedValue({
       path: 'C:\\notes\\opened.md',
       name: 'opened.md',
       content: '# 磁盘外部更新',
@@ -1424,13 +1424,13 @@ describe('renderer application interactions', () => {
       expect(document.querySelector('#save-state')?.textContent).toBe('未保存');
     });
 
-    window.fucktypora.files.info.mockResolvedValue({
+    window.fypora.files.info.mockResolvedValue({
       path: 'C:\\notes\\opened.md',
       name: 'opened.md',
       size: 40,
       mtimeMs: 40
     });
-    window.fucktypora.files.peek.mockResolvedValue({
+    window.fypora.files.peek.mockResolvedValue({
       path: 'C:\\notes\\opened.md',
       name: 'opened.md',
       content: '# 磁盘再次更新',
@@ -1448,7 +1448,7 @@ describe('renderer application interactions', () => {
 
   it('shows a deleted-file banner and marks title when the file vanishes on disk', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    window.fucktypora.files.info.mockResolvedValue({
+    window.fypora.files.info.mockResolvedValue({
       path: 'C:\\notes\\opened.md',
       name: 'opened.md',
       size: 20,
@@ -1461,14 +1461,14 @@ describe('renderer application interactions', () => {
       return button;
     });
     await vi.waitFor(() => {
-      expect(window.fucktypora.files.recent).toHaveBeenCalled();
+      expect(window.fypora.files.recent).toHaveBeenCalled();
     });
     openButton.click();
     await vi.waitFor(() => {
       expect(document.querySelector('#document-title')?.textContent).toBe('opened.md');
     });
 
-    window.fucktypora.files.info.mockResolvedValue(null);
+    window.fypora.files.info.mockResolvedValue(null);
     await vi.advanceTimersByTimeAsync(3100);
 
     await vi.waitFor(() => {
@@ -1490,7 +1490,7 @@ describe('renderer application interactions', () => {
       return button;
     });
     await vi.waitFor(() => {
-      expect(window.fucktypora.files.recent).toHaveBeenCalled();
+      expect(window.fypora.files.recent).toHaveBeenCalled();
     });
     openButton.click();
     await vi.waitFor(() => {
@@ -1515,7 +1515,7 @@ describe('renderer application interactions', () => {
   });
 
   it('opens multiple documents as tabs and preserves unsaved edits across switches', async () => {
-    window.fucktypora.files.open
+    window.fypora.files.open
       .mockResolvedValueOnce({
         path: 'C:\\notes\\first.md',
         name: 'first.md',
@@ -1540,7 +1540,7 @@ describe('renderer application interactions', () => {
       return button;
     });
     await vi.waitFor(() => {
-      expect(window.fucktypora.files.recent).toHaveBeenCalled();
+      expect(window.fypora.files.recent).toHaveBeenCalled();
     });
 
     openButton.click();
@@ -1595,10 +1595,10 @@ describe('renderer application interactions', () => {
   });
 
   it('supports Ctrl+P quick open, pinyin command matching, @ heading jump, and : line jump', async () => {
-    window.fucktypora.files.recent.mockResolvedValue([
+    window.fypora.files.recent.mockResolvedValue([
       { name: 'notes.md', path: 'C:\\work\\notes.md', openedAt: Date.now() }
     ]);
-    window.fucktypora.files.openPath.mockResolvedValue({
+    window.fypora.files.openPath.mockResolvedValue({
       path: 'C:\\work\\notes.md',
       name: 'notes.md',
       content: '# 开头\n\n第3行内容\n\n## 目标章节',
@@ -1609,7 +1609,7 @@ describe('renderer application interactions', () => {
 
     await import('../../src/renderer/app.js');
     await vi.waitFor(() => {
-      expect(window.fucktypora.files.recent).toHaveBeenCalled();
+      expect(window.fypora.files.recent).toHaveBeenCalled();
     });
 
     // Quick Open via Ctrl+P
@@ -1660,7 +1660,7 @@ describe('renderer application interactions', () => {
   });
 
   it('filters and collapses outline headings and shows reading time', async () => {
-    window.fucktypora.files.open.mockResolvedValue({
+    window.fypora.files.open.mockResolvedValue({
       path: 'C:\\notes\\outline.md',
       name: 'outline.md',
       content: '# 第一章\n\n## 子节一\n\n## 子节二\n\n# 第二章',
@@ -1676,7 +1676,7 @@ describe('renderer application interactions', () => {
       return btn;
     });
     await vi.waitFor(() => {
-      expect(window.fucktypora.files.recent).toHaveBeenCalled();
+      expect(window.fypora.files.recent).toHaveBeenCalled();
     });
     openButton.click();
     await vi.waitFor(() => {
@@ -1705,7 +1705,7 @@ describe('renderer application interactions', () => {
   });
 
   it('expands subdirectories in folder tree and filters files', async () => {
-    window.fucktypora.files.openFolder.mockResolvedValue({
+    window.fypora.files.openFolder.mockResolvedValue({
       folderPath: 'C:\\notes',
       folderName: 'notes',
       entries: [
@@ -1713,7 +1713,7 @@ describe('renderer application interactions', () => {
         { name: 'root.md', path: 'C:\\notes\\root.md', isDirectory: false }
       ]
     });
-    window.fucktypora.files.listFolder.mockResolvedValue({
+    window.fypora.files.listFolder.mockResolvedValue({
       folderPath: 'C:\\notes\\sub',
       folderName: 'sub',
       entries: [
@@ -1758,7 +1758,7 @@ describe('renderer application interactions', () => {
 
     await import('../../src/renderer/app.js');
     await vi.waitFor(() => {
-      expect(window.fucktypora.files.recent).toHaveBeenCalled();
+      expect(window.fypora.files.recent).toHaveBeenCalled();
     });
 
     expect(document.querySelector('#app-frame')?.dataset.theme).toBe('dark');
@@ -1780,13 +1780,13 @@ describe('renderer application interactions', () => {
       new Event('submit', { bubbles: true, cancelable: true })
     );
 
-    expect(JSON.parse(localStorage.getItem('fucktypora-settings'))).toMatchObject({
+    expect(JSON.parse(localStorage.getItem('fypora-settings'))).toMatchObject({
       autoPair: true,
       autoSave: true,
       restoreSession: true,
       spellcheck: true
     });
-    expect(window.fucktypora.system.setSpellCheck).toHaveBeenCalledWith(true);
+    expect(window.fypora.system.setSpellCheck).toHaveBeenCalledWith(true);
   });
 
 });

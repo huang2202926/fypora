@@ -1,5 +1,5 @@
 # ---------------------------------------------------------------------------
-# Custom NSIS hooks for the FuckTypora assisted (oneClick: false) installer.
+# Custom NSIS hooks for the fypora assisted (oneClick: false) installer.
 #
 # electron-builder picks this file up by itself: NsisTarget
 # .computeCommonInstallerScriptHeader() calls
@@ -25,16 +25,16 @@
 # dropped by the stock unregisterFileAssociations hook on uninstall, which this
 # file does not control.
 !ifndef FT_MD_PROGID
-  !define FT_MD_PROGID "io.fucktypora.editor.md"
+  !define FT_MD_PROGID "io.fypora.editor.md"
 !endif
 
 !macro customFinishPage
   # Defining customFinishPage replaces the whole finish-page block in
-  # assistedInstaller.nsh, so the stock "run FuckTypora" checkbox has to be
+  # assistedInstaller.nsh, so the stock "run fypora" checkbox has to be
   # reproduced here. Body is the template's own StartApp
   # (assistedInstaller.nsh lines 51-61), guarded the same way.
   !ifndef HIDE_RUN_AFTER_FINISH
-    Function FuckTyporaStartApp
+    Function FyporaStartApp
       ${if} ${isUpdated}
         StrCpy $1 "--updated"
       ${else}
@@ -44,7 +44,7 @@
     FunctionEnd
 
     !define MUI_FINISHPAGE_RUN
-    !define MUI_FINISHPAGE_RUN_FUNCTION "FuckTyporaStartApp"
+    !define MUI_FINISHPAGE_RUN_FUNCTION "FyporaStartApp"
   !endif
 
   # Second checkbox. MUI2 renders it checked unless
@@ -53,7 +53,7 @@
   # (MUI2 Pages/Finish.nsh: BM_GETCHECK, then Call "${MUI_FINISHPAGE_SHOWREADME_FUNCTION}").
   # That click is also why nothing of this happens on a silent install or an
   # auto-updater run: those never show the finish page.
-  Function FuckTyporaSetMdDefault
+  Function FyporaSetMdDefault
     # Per-user on purpose. On Windows 10/11 the effective default program for
     # an extension is resolved from the current user's hive, so HKCU is also
     # the only hive where this has a chance against Typora. No elevation needed.
@@ -88,7 +88,7 @@
   # the checkbox, and ignores it because a function is set.
   !define MUI_FINISHPAGE_SHOWREADME ""
   !define MUI_FINISHPAGE_SHOWREADME_TEXT "将 ${PRODUCT_NAME} 设为 .md 的默认打开方式"
-  !define MUI_FINISHPAGE_SHOWREADME_FUNCTION "FuckTyporaSetMdDefault"
+  !define MUI_FINISHPAGE_SHOWREADME_FUNCTION "FyporaSetMdDefault"
 
   !insertmacro MUI_PAGE_FINISH
 !macroend

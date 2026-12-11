@@ -64,7 +64,7 @@ describe('main window options', () => {
 
   it('uses native traffic lights without titleBarOverlay on macOS', () => {
     const options = createWindowOptions({
-      preloadPath: '/Applications/FuckTypora.app/Contents/Resources/app/preload.js',
+      preloadPath: '/Applications/fypora.app/Contents/Resources/app/preload.js',
       theme: 'light',
       platform: 'darwin'
     });

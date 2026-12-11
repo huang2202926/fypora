@@ -5,19 +5,19 @@ describe('macOS application menu', () => {
   it('provides app, edit, view, and window menus with standard roles', () => {
     const onAbout = vi.fn();
     const template = buildMacMenuTemplate({
-      appName: 'FuckTypora',
+      appName: 'fypora',
       onAbout
     });
 
     expect(template.map((item) => item.label)).toEqual([
-      'FuckTypora',
+      'fypora',
       '编辑',
       '视图',
       '窗口'
     ]);
 
     const aboutItem = template[0].submenu.find(
-      (item) => item.label === '关于 FuckTypora'
+      (item) => item.label === '关于 fypora'
     );
     expect(aboutItem).toBeDefined();
     aboutItem.click();

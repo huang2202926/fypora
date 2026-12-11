@@ -6,7 +6,7 @@ function subscribe(channel, callback, transform = (...args) => args) {
   return () => ipcRenderer.removeListener(channel, listener);
 }
 
-contextBridge.exposeInMainWorld('fucktypora', {
+contextBridge.exposeInMainWorld('fypora', {
   files: {
     open: () => ipcRenderer.invoke('file:open'),
     openFolder: () => ipcRenderer.invoke('file:open-folder'),

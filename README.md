@@ -1,8 +1,8 @@
-# FuckTypora
+# fypora
 
-![FuckTypora 图标](build/icon.png)
+![fypora 图标](build/icon.png)
 
-FuckTypora 是一个本地优先的 Windows Markdown 编辑器，提供接近 Typora 的单栏专注写作体验，但拥有独立实现、界面与主题。
+fypora 是一个本地优先的 Windows Markdown 编辑器，提供接近 Typora 的单栏专注写作体验，但拥有独立实现、界面与主题。
 
 ## 功能
 
@@ -52,20 +52,20 @@ npm run dist:win
 
 Windows 产物写入 `dist/`：
 
-- `FuckTypora-<version>-<arch>.exe`：便携版，无需安装。
-- `FuckTypora-Setup-<version>-<arch>.exe`：NSIS 安装版。
+- `fypora-<version>-<arch>.exe`：便携版，无需安装。
+- `fypora-Setup-<version>-<arch>.exe`：NSIS 安装版。
 
-当前版本示例：`FuckTypora-0.1.0-x64.exe` 与 `FuckTypora-Setup-0.1.0-x64.exe`。
+当前版本示例：`fypora-0.1.0-x64.exe` 与 `fypora-Setup-0.1.0-x64.exe`。
 
 ### macOS `.pkg` 构建（Apple Silicon / arm64）
 
 `.pkg` 安装包依赖 macOS 原生工具 `pkgbuild` 与 `productbuild`，需在 macOS 上本地运行或通过 GitHub Actions 构建：
 
-- **macOS 本地打包**（输出 `dist/FuckTypora-0.1.0-arm64.pkg`）：
+- **macOS 本地打包**（输出 `dist/fypora-0.1.0-arm64.pkg`）：
   ```bash
   npm run dist:mac:pkg
   ```
-- **GitHub Actions 自动构建**：仓库已内置 [`.github/workflows/build-mac-pkg.yml`](.github/workflows/build-mac-pkg.yml)。将代码推送到 GitHub 后，可在 **Actions -> Build macOS PKG** 中手动触发（`Run workflow`），或推送 `v*` 标签自动触发；构建完成后可在工作流页面下载 `FuckTypora-macOS-arm64-pkg` Artifact。
+- **GitHub Actions 自动构建**：仓库已内置 [`.github/workflows/build-mac-pkg.yml`](.github/workflows/build-mac-pkg.yml)。将代码推送到 GitHub 后，可在 **Actions -> Build macOS PKG** 中手动触发（`Run workflow`），或推送 `v*` 标签自动触发；构建完成后可在工作流页面下载 `fypora-macOS-arm64-pkg` Artifact。
 - **未签名安装提示**：默认工作流不进行 Apple Developer ID 签名。首次在 macOS 上安装时若遇到 Gatekeeper 拦截，可右键点击 `.pkg` 选择「打开」，或在「系统设置 -> 隐私与安全性」中点击「仍要打开」。
 
 ## 打开文件
@@ -74,12 +74,12 @@ Windows 产物写入 `dist/`：
 
 - 点击左侧“打开文件”或按 `Ctrl+O`。
 - 将文件拖入应用窗口。
-- 使用 Windows“打开方式”选择 `FuckTypora.exe`。
-- 将文件路径作为启动参数传入便携版，例如 `FuckTypora.exe D:\写作\笔记.md`。
+- 使用 Windows“打开方式”选择 `fypora.exe`。
+- 将文件路径作为启动参数传入便携版，例如 `fypora.exe D:\写作\笔记.md`。
 
 应用只保留一个编辑器实例；在应用已经运行时再次打开文件，会把该文件交给现有窗口。
 
-安装向导完成页上有默认勾选的「将 FuckTypora 设为 .md 的默认打开方式」，取消勾选则完全不写注册表；勾选只改当前用户的 `HKCU\Software\Classes\.md`，并会清除 Windows 现有的 `.md` `UserChoice` 记录——Windows 10/11 优先认那条带哈希校验的记录，不删就压不过 Typora，代价是原先选定的默认程序被替换，之后在「设置」里重新指定也会再次覆盖它。卸载只撤销仍指向 FuckTypora 的那部分写入，不碰 `UserChoice`。
+安装向导完成页上有默认勾选的「将 fypora 设为 .md 的默认打开方式」，取消勾选则完全不写注册表；勾选只改当前用户的 `HKCU\Software\Classes\.md`，并会清除 Windows 现有的 `.md` `UserChoice` 记录——Windows 10/11 优先认那条带哈希校验的记录，不删就压不过 Typora，代价是原先选定的默认程序被替换，之后在「设置」里重新指定也会再次覆盖它。卸载只撤销仍指向 fypora 的那部分写入，不碰 `UserChoice`。
 
 ## 快捷键
 
@@ -120,7 +120,7 @@ Windows 产物写入 `dist/`：
 | 打字机模式 | `F9` |
 | 退出专注模式或关闭浮层 | `Escape` |
 
-窗口不带原生菜单栏，所有命令都收在命令面板里（`Ctrl+Shift+P`），包括打字机模式、浅色/深色主题切换与“关于 FuckTypora”。
+窗口不带原生菜单栏，所有命令都收在命令面板里（`Ctrl+Shift+P`），包括打字机模式、浅色/深色主题切换与“关于 fypora”。
 
 ## 本地数据
 
@@ -130,7 +130,7 @@ Windows 产物写入 `dist/`：
 
 ## 与 Typora 的差异
 
-名字和图标都是对 Typora 的戏仿。FuckTypora 与 Typora 没有任何关联、赞助或授权关系，Typora 是其各自所有者的商标。
+名字和图标都是对 Typora 的戏仿。fypora 与 Typora 没有任何关联、赞助或授权关系，Typora 是其各自所有者的商标。
 
 代码层面没有复用 Typora 的源代码、主题、字体文件或截图：编辑器基于 CodeMirror 6，Markdown 源文本始终是唯一数据源，渲染走 markdown-it 加 DOMPurify。当前版本不包含云同步、插件市场和公式编辑器。
 

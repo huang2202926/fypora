@@ -53,14 +53,14 @@ describe('dark theme readability', () => {
 
   it('remaps editor aliases that are inherited from the light root theme', () => {
     expect({
-      text: readAlias(dark, 'fucktypora-text'),
-      muted: readAlias(dark, 'fucktypora-muted'),
-      accent: readAlias(dark, 'fucktypora-accent'),
-      selection: readAlias(dark, 'fucktypora-selection'),
-      border: readAlias(dark, 'fucktypora-border'),
-      marker: readAlias(dark, 'fucktypora-editor-marker'),
-      inlineCode: readAlias(dark, 'fucktypora-inline-code-bg'),
-      code: readAlias(dark, 'fucktypora-code-bg')
+      text: readAlias(dark, 'fypora-text'),
+      muted: readAlias(dark, 'fypora-muted'),
+      accent: readAlias(dark, 'fypora-accent'),
+      selection: readAlias(dark, 'fypora-selection'),
+      border: readAlias(dark, 'fypora-border'),
+      marker: readAlias(dark, 'fypora-editor-marker'),
+      inlineCode: readAlias(dark, 'fypora-inline-code-bg'),
+      code: readAlias(dark, 'fypora-code-bg')
     }).toEqual({
       text: 'text',
       muted: 'muted',
@@ -80,7 +80,7 @@ describe('dark theme readability', () => {
     ['fine print and markers', 'faint', 'raised', 4.5],
     ['recent-folder text', 'faint', 'sidebar', 4.5],
     ['accent text', 'accent', 'workspace', 4.5],
-    ['link text', 'fucktypora-link', 'workspace', 4.5],
+    ['link text', 'fypora-link', 'workspace', 4.5],
     ['focus ring', 'focus', 'workspace', 3]
   ])('%s meets WCAG AA contrast', (_label, foreground, background, minimum) => {
     expect(
@@ -91,9 +91,9 @@ describe('dark theme readability', () => {
   // The instant preview's table theme reads these three tokens, so both palettes
   // have to define them or dark mode falls back to the light rgba() defaults.
   it.each([
-    'fucktypora-table-row',
-    'fucktypora-table-head',
-    'fucktypora-table-edit-bg'
+    'fypora-table-row',
+    'fypora-table-head',
+    'fypora-table-edit-bg'
   ])('%s is defined in both palettes', (token) => {
     const declaration = new RegExp(`--${token}:\\s*[^;]+;`, 'u');
     expect(light).toMatch(declaration);
@@ -112,7 +112,7 @@ describe('light theme readability', () => {
     ['fine print and markers', 'faint', 'raised', 4.5],
     ['recent-folder text', 'faint', 'sidebar', 4.5],
     ['accent text', 'accent', 'workspace', 4.5],
-    ['link text', 'fucktypora-link', 'workspace', 4.5],
+    ['link text', 'fypora-link', 'workspace', 4.5],
     ['focus ring', 'focus', 'workspace', 3]
   ])('%s meets WCAG AA contrast', (_label, foreground, background, minimum) => {
     expect(

@@ -153,7 +153,7 @@ describe('editor controls', () => {
     expect(editor.isEditing()).toBe(true);
     expect(undo(editor.view)).toBe(true);
     expect(editor.getValue()).toBe('# 标题');
-    expect(parent.querySelector('.fucktypora-mode-instant')).not.toBeNull();
+    expect(parent.querySelector('.fypora-mode-instant')).not.toBeNull();
     editor.destroy();
   });
 

@@ -8,7 +8,7 @@ import { registerIpcHandlers } from '../../src/main/ipc.js';
 const directories = [];
 
 async function createHarness(overrides = {}) {
-  const directory = await mkdtemp(join(tmpdir(), 'fucktypora-ipc-'));
+  const directory = await mkdtemp(join(tmpdir(), 'fypora-ipc-'));
   directories.push(directory);
   const handles = new Map();
   const listeners = new Map();

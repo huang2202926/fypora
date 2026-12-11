@@ -6,7 +6,7 @@ describe('open document arguments', () => {
   it('finds the requested Markdown file in packaged and development arguments', () => {
     const absoluteNote = resolve('写作', '笔记.md');
     expect(
-      extractDocumentArgument(['FuckTypora', absoluteNote])
+      extractDocumentArgument(['fypora', absoluteNote])
     ).toBe(absoluteNote);
 
     const devRoot = resolve('workspace', 'ftypora');
@@ -18,7 +18,7 @@ describe('open document arguments', () => {
   it('ignores switches and unsupported files', () => {
     expect(
       extractDocumentArgument([
-      'FuckTypora.exe',
+      'fypora.exe',
         '--user-data-dir=C:\\temp',
         'photo.png',
         'notes.txt'
@@ -27,7 +27,7 @@ describe('open document arguments', () => {
   });
 
   it('returns null when no supported document was requested', () => {
-    expect(extractDocumentArgument(['FuckTypora.exe'])).toBeNull();
-    expect(extractDocumentArgument(['FuckTypora.exe', '--enable-logging'])).toBeNull();
+    expect(extractDocumentArgument(['fypora.exe'])).toBeNull();
+    expect(extractDocumentArgument(['fypora.exe', '--enable-logging'])).toBeNull();
   });
 });

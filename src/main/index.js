@@ -140,7 +140,7 @@ async function exportPdfDocument({ html, defaultPath = '未命名.pdf' }) {
 
   const tempHtmlPath = join(
     app.getPath('temp'),
-    `fucktypora-pdf-${process.pid}-${Date.now()}.html`
+    `fypora-pdf-${process.pid}-${Date.now()}.html`
   );
   let pdfWindow = null;
 
@@ -171,8 +171,8 @@ async function exportPdfDocument({ html, defaultPath = '未命名.pdf' }) {
 function showAboutDialog() {
   const options = {
     type: 'info',
-    title: '关于 FuckTypora',
-    message: 'FuckTypora',
+    title: '关于 fypora',
+    message: 'fypora',
     detail: '无敌！by Charles Huang'
   };
   if (mainWindow && !mainWindow.isDestroyed()) {
@@ -504,7 +504,7 @@ if (!hasSingleInstanceLock) {
       Menu.setApplicationMenu(
         Menu.buildFromTemplate(
           buildMacMenuTemplate({
-            appName: app.name || 'FuckTypora',
+            appName: app.name || 'fypora',
             onAbout: showAboutDialog
           })
         )

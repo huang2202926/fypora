@@ -68,7 +68,7 @@ function addTaskListSupport(markdown) {
     ((tokens, index, options, _env, renderer) =>
       renderer.renderToken(tokens, index, options));
 
-  markdown.core.ruler.after('inline', 'fucktypora-task-lists', (state) => {
+  markdown.core.ruler.after('inline', 'fypora-task-lists', (state) => {
     const { tokens } = state;
 
     tokens.forEach((token, index) => {
@@ -142,7 +142,7 @@ const markdown = new MarkdownIt({
 
 addTaskListSupport(markdown);
 
-markdown.core.ruler.after('inline', 'fucktypora-heading-ids', (state) => {
+markdown.core.ruler.after('inline', 'fypora-heading-ids', (state) => {
   addHeadingIds(state.tokens);
 });
 

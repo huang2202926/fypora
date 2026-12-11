@@ -1,10 +1,10 @@
 {
-  "name": "fucktypora",
+  "name": "fypora",
   "version": "0.1.0",
-  "description": "A calm local Markdown editor for Windows",
+  "description": "A calm local Markdown editor",
   "main": "out/main/index.js",
   "type": "module",
-  "author": "FuckTypora",
+  "author": "fypora",
   "license": "MIT",
   "scripts": {
     "dev": "electron-vite dev",
@@ -39,9 +39,9 @@
     "vitest": "^3.0.9"
   },
   "build": {
-    "appId": "io.fucktypora.editor",
-    "productName": "FuckTypora",
-    "artifactName": "FuckTypora-${version}-${arch}.${ext}",
+    "appId": "io.fypora.editor",
+    "productName": "fypora",
+    "artifactName": "fypora-${version}-${arch}.${ext}",
     "asar": true,
     "fileAssociations": [
       {
@@ -78,10 +78,10 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "artifactName": "FuckTypora-Setup-${version}-${arch}.${ext}"
+      "artifactName": "fypora-Setup-${version}-${arch}.${ext}"
     },
     "portable": {
-      "artifactName": "FuckTypora-${version}-${arch}.${ext}"
+      "artifactName": "fypora-${version}-${arch}.${ext}"
     },
     "mac": {
       "category": "public.app-category.productivity",
@@ -96,7 +96,7 @@
       ]
     },
     "pkg": {
-      "artifactName": "FuckTypora-${version}-${arch}.${ext}",
+      "artifactName": "fypora-${version}-${arch}.${ext}",
       "installLocation": "/Applications",
       "isRelocatable": false,
       "allowAnywhere": false,
