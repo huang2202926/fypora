@@ -50,8 +50,7 @@
 - `npm run build`：通过；生产 `out/renderer/index.html` 的 CSP 已无 `ws://localhost`。
 - 真机 CDP 截图：空状态、即时、分栏、深色、命令面板、偏好、专注、长文提示、图片粘贴、嵌套列表、打包版。
 - 图片粘贴真机链路：剪贴板图片 → `assets/image-*.png` → 插入 Markdown → `Ctrl+S` 保存成功。
-- 便携版：`E:\ftypora\dist-portable\FuckTypora-0.1.0-x64.exe`
-- 桌面副本：`C:\Users\Intel\Desktop\FuckTypora.exe`
+- 便携版构建产物已完成本地桌面启动验证。
 - SHA-256：`415834D2C2C2036D8501673FFF35A7FE84A3897EEF8A49072B282F47F468E7C7`
 - 打包版启动检查：标题、编辑器、任务框、列表缩进、状态栏字号、工作区颜色正常，运行时错误 0。
 

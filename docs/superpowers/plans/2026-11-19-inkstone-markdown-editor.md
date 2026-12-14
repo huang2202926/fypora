@@ -1,14 +1,14 @@
-# FuckTypora Markdown Editor Implementation Plan
+# fypora Markdown Editor Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Build and package an original Windows Markdown editor with a Typora-inspired single-column writing experience.
+**Goal:** Build and package an original Windows Markdown editor with a focused single-column writing experience.
 
 **Architecture:** Electron owns native windows, dialogs and filesystem access behind a narrow preload bridge. A vanilla renderer hosts CodeMirror 6 for Markdown source and decorations, markdown-it for sanitized preview/export, and a small state layer that coordinates files, recovery and view modes.
 
 **Tech Stack:** Electron, electron-vite, CodeMirror 6, markdown-it, DOMPurify, highlight.js, Vitest, electron-builder.
 
-**Spec:** `docs/superpowers/specs/2026-11-19-fucktypora-markdown-editor-design.md`
+**Spec:** `docs/superpowers/specs/2026-11-19-inkstone-markdown-editor-design.md`
 
 ## Global Constraints
 
@@ -18,7 +18,7 @@
 - Renderer code must never receive `fs`, `child_process`, arbitrary IPC channels or unrestricted Node.js.
 - External links open in the system browser after validating `https:` or `http:`.
 - All persistence is local; no telemetry, account, cloud sync or network API.
-- Do not copy Typora source code, icons, fonts, theme files, screenshots or brand artwork.
+- All source code, icons, fonts, theme styles, and brand artwork must be original or properly licensed.
 - User-edited Markdown source is the single source of truth. Preview decoration must never rewrite the document.
 - UI text is Simplified Chinese. Code and public APIs use English identifiers.
 - Use semantic design tokens, visible keyboard focus, reduced-motion support and WCAG AA body text contrast.
@@ -41,13 +41,13 @@
 
 **Interfaces:**
 - Consumes: nothing.
-- Produces: package scripts `dev`, `start`, `test`, `build`, `dist:win`; `window.fucktypora` preload API with `files`, `recovery`, `system`, and `events` namespaces; renderer mount point `#app`.
+- Produces: package scripts `dev`, `start`, `test`, `build`, `dist:win`; `window.fypora` preload API with `files`, `recovery`, `system`, and `events` namespaces; renderer mount point `#app`.
 
 - [ ] **Step 1: Create package metadata and install dependencies**
 
 ```json
 {
-  "name": "fucktypora-markdown-editor",
+  "name": "fypora",
   "version": "0.1.0",
   "description": "A calm local Markdown editor for Windows",
   "main": "out/main/index.js",
@@ -97,7 +97,7 @@ const win = new BrowserWindow({
 - [ ] **Step 3: Expose the fixed preload API**
 
 ```js
-contextBridge.exposeInMainWorld('fucktypora', {
+contextBridge.exposeInMainWorld('fypora', {
   files: {
     open: () => ipcRenderer.invoke('file:open'),
     openPath: (path) => ipcRenderer.invoke('file:open-path', path),
@@ -217,7 +217,7 @@ const dirs = [];
 afterEach(async () => Promise.all(dirs.map((dir) => rm(dir, { recursive: true, force: true }))));
 
 it('writes, lists and clears a recovery entry', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'fucktypora-recovery-'));
+  const dir = await mkdtemp(join(tmpdir(), 'fypora-recovery-'));
   dirs.push(dir);
   const service = new RecoveryService(dir);
   await service.write({ id: 'draft-1', title: '草稿', path: '', content: '# 未保存', updatedAt: 1 });
@@ -227,7 +227,7 @@ it('writes, lists and clears a recovery entry', async () => {
 });
 
 it('ignores corrupt recovery records', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'fucktypora-recovery-'));
+  const dir = await mkdtemp(join(tmpdir(), 'fypora-recovery-'));
   dirs.push(dir);
   const service = new RecoveryService(dir);
   await service.write({ id: 'broken', title: '', path: '', content: 'x', updatedAt: 1 });
@@ -425,7 +425,7 @@ git commit -m "feat: add CodeMirror writing surface and commands"
 - Modify: `tests/renderer/commands.test.js`
 
 **Interfaces:**
-- Consumes all earlier modules and `window.fucktypora`.
+- Consumes all earlier modules and `window.fypora`.
 - Produces: working application UI, keyboard commands, open/save flows, unsaved confirmation, recent files, recovery prompt, outline navigation, focus/typewriter modes and HTML export.
 
 - [ ] **Step 1: Implement the document state reducer**
@@ -456,7 +456,7 @@ Include a menubar-equivalent header, sidebar, editor host, preview pane, empty/r
 
 - [ ] **Step 3: Wire native file operations**
 
-On open/save, update state only after the native promise resolves. Compute dirty by exact content inequality with `savedContent`. Set `window.fucktypora.system.setDirty` whenever dirty changes. On open failure, retain the current document and show an error status.
+On open/save, update state only after the native promise resolves. Compute dirty by exact content inequality with `savedContent`. Set `window.fypora.system.setDirty` whenever dirty changes. On open failure, retain the current document and show an error status.
 
 - [ ] **Step 4: Wire recovery and external modification**
 
@@ -526,7 +526,7 @@ Open the application at 1440×900, 1024×768 and 860×580 logical sizes. Capture
 
 ```powershell
 git add src/renderer
-git commit -m "feat: add FuckTypora visual system and responsive layout"
+git commit -m "feat: add fypora visual system and responsive layout"
 ```
 
 ---
@@ -556,7 +556,7 @@ Expected: FAIL before the state assertions are implemented, then PASS after stat
 
 - [ ] **Step 2: Add Windows packaging configuration**
 
-Configure electron-builder `appId: "io.fucktypora.editor"`, product name `"FuckTypora"`, artifact name `"FuckTypora-${version}-${arch}.${ext}"`, Windows target portable and NSIS, and icon `build/icon.svg`. Exclude tests, docs and source maps from the packaged files.
+Configure electron-builder `appId: "io.fypora.editor"`, product name `"fypora"`, artifact name `"fypora-${version}-${arch}.${ext}"`, Windows target portable and NSIS, and icon `build/icon.ico`. Exclude tests, docs and source maps from the packaged files.
 
 - [ ] **Step 3: Write the README**
 
@@ -569,7 +569,7 @@ Document:
 - `npm run dist:win`;
 - the shortcut table from the spec;
 - local-only data and recovery behavior;
-- the intentional differences from Typora and original-assets statement.
+- architecture, local-first design, and supported features.
 
 - [ ] **Step 4: Run complete verification**
 

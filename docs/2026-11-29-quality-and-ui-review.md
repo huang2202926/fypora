@@ -1,4 +1,4 @@
-# FuckTypora 完善度与 UI 优化建议
+# fypora 完善度与 UI 优化建议
 
 - 日期：2026-11-29
 - 分支：`feat/inkstone-markdown-editor`
@@ -36,9 +36,9 @@
 | 12 | CSP 允许远程图片（`img-src http: https:`），与"完全离线"宣称矛盾，打开文档即向外部发请求 | `src/renderer/index.html:7` | 默认拦远程图，点击后加载 |
 | 13 | `resolveImage` 对 `file:` / `data:` 原样放行 | `src/main/file-service.js:429` | `file:` 也走扩展名 / 存在性校验 |
 
-## 四、P2 — 功能缺口（对照 Typora 体验）
+## 四、P2 — 功能缺口（写作体验补齐）
 
-- **图片粘贴 / 拖入保存**：全项目无 paste 处理，drop 只用于打开文件（`src/renderer/app.js:1823-1830`）。Typora 核心体验里最大的缺失。
+- **图片粘贴 / 拖入保存**：全项目无 paste 处理，drop 只用于打开文件（`src/renderer/app.js:1823-1830`），是日常写作工作流里最明显的功能缺失。
 - **任务列表不能点击勾选**：即时模式是纯文本符号（`src/renderer/instant-preview.js:386-389`），预览 checkbox 为 `disabled`（`src/renderer/preview.js:61`）。
 - **文内锚点跳转失效**：预览标题没有 id，`#锚点` 链接被一律送去外部浏览器（`src/renderer/app.js:1666-1675`、`src/renderer/outline.js:17-73`）。
 - **即时模式语法覆盖不全**：inline 只认 `*` / `**` 且禁跨行，`_斜体_`、`==高亮==`、脚注不渲染，与分栏预览效果不一致（`src/renderer/instant-preview.js:317-374`）。

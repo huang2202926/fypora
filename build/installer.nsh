@@ -56,7 +56,7 @@
   Function FyporaSetMdDefault
     # Per-user on purpose. On Windows 10/11 the effective default program for
     # an extension is resolved from the current user's hive, so HKCU is also
-    # the only hive where this has a chance against Typora. No elevation needed.
+    # the only hive where this can override an existing per-user association. No elevation needed.
     # Paths come from $INSTDIR + ${APP_EXECUTABLE_FILENAME} rather than from
     # $appExe, because $appExe is only set inside the install section, which may
     # have run in the elevated inner instance.

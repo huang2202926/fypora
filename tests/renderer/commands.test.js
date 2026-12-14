@@ -157,7 +157,7 @@ describe('editor controls', () => {
     editor.destroy();
   });
 
-  it('supports Typora heading, quote, list, code block, table, indent and clear-format commands', () => {
+  it('supports heading, quote, list, code block, table, indent and clear-format commands', () => {
     const view = createView('普通段落');
     view.dispatch({ selection: { anchor: 0 } });
 
@@ -209,7 +209,7 @@ describe('editor controls', () => {
     expect(tableView.state.doc.toString()).toContain('| 列 1 | 列 2 | 列 3 |');
   });
 
-  it('auto-wraps selected text when typing Typora delimiter pairs', () => {
+  it('auto-wraps selected text when typing Markdown delimiter pairs', () => {
     const parent = document.createElement('div');
     document.body.appendChild(parent);
     const editor = createEditor({

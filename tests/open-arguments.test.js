@@ -9,7 +9,7 @@ describe('open document arguments', () => {
       extractDocumentArgument(['fypora', absoluteNote])
     ).toBe(absoluteNote);
 
-    const devRoot = resolve('workspace', 'ftypora');
+    const devRoot = resolve('workspace', 'fypora');
     expect(
       extractDocumentArgument(['node', devRoot, 'README.md'], { cwd: devRoot })
     ).toBe(resolve(devRoot, 'README.md'));

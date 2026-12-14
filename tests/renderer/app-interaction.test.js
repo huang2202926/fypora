@@ -531,7 +531,7 @@ describe('renderer application interactions', () => {
     }
   });
 
-  it('toggles between instant and source modes from the Typora bottom-left switch', async () => {
+  it('toggles between instant and source modes from the bottom-left mode switch', async () => {
     await import('../../src/renderer/app.js');
     const sourceToggle = await vi.waitFor(() => {
       const button = document.querySelector('[data-action="toggle-source-mode"]');
@@ -1209,7 +1209,7 @@ describe('renderer application interactions', () => {
     );
   });
 
-  it('opens a Typora-style context menu on right-click and supports Ctrl+Click on links', async () => {
+  it('opens an editor context menu on right-click and supports Ctrl+Click on links', async () => {
     window.fypora.files.open = vi.fn(async () => ({
       path: 'C:\\notes\\links.md',
       name: 'links.md',
